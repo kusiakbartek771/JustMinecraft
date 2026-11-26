@@ -30,6 +30,28 @@ public class Config {
         public int textColor;
         /** przezroczystość tła (-1 = globalna) */
         public float background = -1f;
+        /** kolor tła RGB (0 = z motywu) */
+        public int bgColor;
+        /** obramowanie: -1 z motywu, 0 brak, 1 jest */
+        public int border = -1;
+        /** kolor obramowania (0 = z motywu / akcent) */
+        public int borderColor;
+        /** zaokrąglenie rogów (-1 = z motywu) */
+        public int radius = -1;
+        /** cień tekstu: -1 globalny, 0 nie, 1 tak */
+        public int shadow = -1;
+        /** tekst w nawiasach [ ] jak w Lunar */
+        public boolean brackets;
+        /** opcje własne widżetu (np. format 12h, sekundy, pasek) */
+        public Map<String, Integer> opts = new LinkedHashMap<>();
+
+        public int opt(String key, int def) {
+            if (opts == null) opts = new LinkedHashMap<>();
+            Integer v = opts.get(key);
+            return v == null ? def : v;
+        }
+
+        public boolean flag(String key, boolean def) { return opt(key, def ? 1 : 0) != 0; }
 
         WidgetCfg() {}
         WidgetCfg(boolean on, int anchor, int x, int y, int style) { this.on = on; this.anchor = anchor; this.x = x; this.y = y; this.style = style; }
@@ -86,6 +108,12 @@ public class Config {
         c.widgets.put("clock", new WidgetCfg(false, 1, 0, 6, 0));
         c.widgets.put("compass", new WidgetCfg(false, 1, 0, 24, 0));
         c.widgets.put("ping", new WidgetCfg(false, 2, -6, 24, 0));
+        c.widgets.put("keystrokes", new WidgetCfg(false, 6, 6, -40, 0));
+        c.widgets.put("cps", new WidgetCfg(false, 6, 6, -24, 0));
+        c.widgets.put("memory", new WidgetCfg(false, 2, -6, 42, 0));
+        c.widgets.put("server", new WidgetCfg(false, 2, -6, 60, 0));
+        c.widgets.put("food", new WidgetCfg(false, 8, -6, -24, 0));
+        c.widgets.put("session", new WidgetCfg(false, 2, -6, 78, 0));
         return c;
     }
 
@@ -111,7 +139,7 @@ public class Config {
                 if (c != null) {
                     if (c.widgets == null) c.widgets = new LinkedHashMap<>();
                     if (c.theme == null) c.theme = "just";
-                    for (WidgetCfg w : c.widgets.values()) if (w != null && w.theme == null) w.theme = "";
+                    for (WidgetCfg w : c.widgets.values()) if (w != null) { if (w.theme == null) w.theme = ""; if (w.opts == null) w.opts = new LinkedHashMap<>(); }
                     for (Map.Entry<String, WidgetCfg> e : d.widgets.entrySet()) c.widgets.putIfAbsent(e.getKey(), e.getValue());
                     return c;
                 }

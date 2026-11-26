@@ -53,11 +53,13 @@ Wyłączysz go w ustawieniach instancji albo globalnie (Ustawienia → Gra i wyd
 
 Edytor otworzysz w świecie klawiszem **J** albo przyciskiem **✎ JustHUD** w lewym górnym rogu menu pauzy (Esc).
 - przeciągnij widżet, żeby go przesunąć (przyciąga się do krawędzi, środka i innych widżetów; Shift wyłącza przyciąganie), strzałki przesuwają o 1 px
-- kliknij widżet, żeby otworzyć jego ustawienia: styl, własny motyw, tło, rozmiar, kolor tekstu, wyśrodkowanie
+- **lista widżetów jak w Lunar** (przycisk „Wszystkie widżety i opcje”): kategorie (Muzyka, PvP, Informacje, Gracz, Włączone), wyszukiwarka, karty z podglądem i przyciskiem WŁĄCZONY / WYŁĄCZONY
+- kliknij widżet (na ekranie albo zębatkę na karcie), żeby otworzyć jego opcje: styl, rozmiar (suwak), motyw, przezroczystość i kolor tła, obramowanie i jego kolor, zaokrąglenie, kolor i cień tekstu, nawiasy [ ], a także opcje własne widżetu (np. format 12h i sekundy w zegarze, przelicznik Nether w współrzędnych, km/h w prędkości)
+- 16 widżetów: muzyka, zbroja, efekty, strzały/totemy/bloki, klawisze WASD + myszka, CPS, współrzędne, kompas, FPS, ping, zegar, czas gry, serwer, pamięć RAM, prędkość, głód i nasycenie
 - kółko myszy zmienia rozmiar, prawy przycisk przełącza styl, Tab chowa panel; panel przesuniesz za nagłówek
 - **Wygląd**: 18 motywów – ciemne (Just, Lunar, Pigułka, Neon, Pasek, Akcent, Kontur, Bez tła) i jasne (Jasny, Lunar jasny, Szkło, Papier, Pastel, Śnieg, Jasna pigułka, Mięta, Niebo, Brzoskwinia), akcent, tło, jasny panel edytora
 - **Celownik**: własny celownik (9 kształtów, długość, przerwa, grubość, obrys, kolor, inny kolor na stworzeniu, wskaźnik ataku)
-- efekty mikstur z ikonami (5 stylów), nowe widżety: kompas i ping
+- efekty mikstur z ikonami (5 stylów)
 Kod moda jest w [`mod/`](mod) – `npm run mod:build` buduje wszystkie wersje i kopiuje je do `assets/justhud/`.
 
 ## Konta

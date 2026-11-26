@@ -25,23 +25,61 @@ public final class Widgets {
     static int TRACK = 0x33FFFFFF;
     static Theme theme = Theme.ALL.get(0);
     static float bgAlpha = 0.55f;
+    static Config.WidgetCfg cur = new Config.WidgetCfg();
     static final int R = 4; // promień kart (jak --radius-sm w JustMusic)
 
     /** Motyw i kolory dla widżetu (globalne albo jego własne). */
     static void begin(Widget w, Gfx g) {
         Config c = JustHud.config();
         Config.WidgetCfg wc = w.cfg();
+        cur = wc;
         theme = Theme.get(wc.theme == null || wc.theme.isEmpty() ? c.theme : wc.theme);
         bgAlpha = wc.background >= 0 ? wc.background : c.background;
-        boolean lightBg = theme.light && theme.bgMul > 0.5f && bgAlpha >= 0.2f;
-        TEXT = wc.textColor != 0 ? wc.textColor : lightBg || !theme.light ? theme.text : 0xFFFFFFFF;
-        DIM = wc.textColor != 0 ? (0xB0 << 24) | (wc.textColor & 0xFFFFFF) : lightBg || !theme.light ? theme.dim : 0xFFD8DCE6;
+        boolean lightBg = wc.bgColor != 0 ? lum(wc.bgColor) > 0.6f && bgAlpha >= 0.2f : theme.light && theme.bgMul > 0.5f && bgAlpha >= 0.2f;
+        boolean darkCustom = wc.bgColor != 0 && !lightBg;
+        TEXT = wc.textColor != 0 ? wc.textColor : darkCustom ? 0xFFFFFFFF : wc.bgColor != 0 ? 0xFF15171D : lightBg || !theme.light ? theme.text : 0xFFFFFFFF;
+        DIM = wc.textColor != 0 ? (0xB0 << 24) | (wc.textColor & 0xFFFFFF) : darkCustom ? 0xFFC9CDD8 : wc.bgColor != 0 ? 0xFF5E6475 : lightBg || !theme.light ? theme.dim : 0xFFD8DCE6;
         GOOD = lightBg ? 0xFF16A34A : 0xFF4ADE80;
         WARN = lightBg ? 0xFFCA8A04 : 0xFFFACC15;
         BAD = lightBg ? 0xFFE11D48 : 0xFFFF3D5E;
         TRACK = lightBg ? 0x26000000 : 0x33FFFFFF;
-        g.shadow = c.shadow && (theme.shadow || !lightBg);
+        g.shadow = wc.shadow == 1 || (wc.shadow < 0 && c.shadow && (theme.shadow || !lightBg));
     }
+
+    static float lum(int rgb) {
+        return (0.299f * ((rgb >> 16) & 255) + 0.587f * ((rgb >> 8) & 255) + 0.114f * (rgb & 255)) / 255f;
+    }
+
+    /** Tekst w nawiasach, gdy widżet ma włączone „[ ]”. */
+    static String br(String s) { return cur.brackets ? "[" + s + "]" : s; }
+
+    // ---------- opcje widżetów ----------
+    public static final int CAT_MUSIC = 0, CAT_PVP = 1, CAT_INFO = 2, CAT_PLAYER = 3;
+
+    public static String categoryName(int c) {
+        switch (c) {
+            case CAT_MUSIC: return T.t("Muzyka", "Music");
+            case CAT_PVP: return "PvP";
+            case CAT_INFO: return T.t("Informacje", "Info");
+            default: return T.t("Gracz", "Player");
+        }
+    }
+
+    /** Opcja własna widżetu: przełącznik (values == null) albo wybór z listy. */
+    public static final class Opt {
+        public final String key, pl, en;
+        public final String[] vpl, ven;
+        public final int def;
+        Opt(String key, String pl, String en, int def, String[] vpl, String[] ven) { this.key = key; this.pl = pl; this.en = en; this.def = def; this.vpl = vpl; this.ven = ven; }
+        public String name() { return T.t(pl, en); }
+        public boolean isBool() { return vpl == null; }
+        public int count() { return vpl == null ? 2 : vpl.length; }
+        public String value(int v) { return vpl == null ? (v != 0 ? T.t("tak", "on") : T.t("nie", "off")) : T.t(vpl[Math.floorMod(v, vpl.length)], ven[Math.floorMod(v, ven.length)]); }
+    }
+
+    static Opt bool(String key, String pl, String en, boolean def) { return new Opt(key, pl, en, def ? 1 : 0, null, null); }
+
+    static Opt choice(String key, String pl, String en, int def, String[] vpl, String[] ven) { return new Opt(key, pl, en, def, vpl, ven); }
 
     /** Kolory panelu edytora i innych miejsc poza widżetami. */
     static void reset(Gfx g) {
@@ -60,9 +98,15 @@ public final class Widgets {
         public abstract int[] size(Gfx g, boolean preview);
         public abstract void render(Gfx g, int w, int h, boolean preview);
         public Config.WidgetCfg cfg() { return JustHud.config().widget(id); }
+        public int category() { return CAT_INFO; }
+        public String description() { return ""; }
+        public List<Opt> options() { return java.util.Collections.emptyList(); }
+        protected boolean flag(String key, boolean def) { return cfg().flag(key, def); }
+        protected int opt(String key, int def) { return cfg().opt(key, def); }
     }
 
-    public static final List<Widget> ALL = Arrays.asList(new MusicW(), new ArmorW(), new EffectsW(), new AmmoW(), new CoordsW(), new SpeedW(), new FpsW(), new ClockW(), new CompassW(), new PingW());
+    public static final List<Widget> ALL = Arrays.asList(new MusicW(), new ArmorW(), new EffectsW(), new AmmoW(), new KeystrokesW(), new CpsW(), new CoordsW(), new CompassW(),
+            new FpsW(), new PingW(), new ClockW(), new SessionW(), new ServerW(), new MemoryW(), new SpeedW(), new FoodW());
 
     public static Widget byId(String id) {
         for (Widget w : ALL) if (w.id.equals(id)) return w;
@@ -75,9 +119,17 @@ public final class Widgets {
     static void card(Gfx g, int w, int h, int r) {
         Theme t = theme;
         int acc = JustHud.config().accent;
-        int rr = t.radius < 0 ? r : t.radius >= 99 ? Math.min(w, h) / 2 : t.radius;
-        if (t.fill && bgAlpha > 0 && t.bgMul > 0) g.round(0, 0, w, h, rr, t.bgColor(bgAlpha, acc));
-        if (t.border != 0 && (bgAlpha > 0 || !t.fill)) g.roundBorder(0, 0, w, h, rr, t.borderColor(bgAlpha, acc));
+        Config.WidgetCfg wc = cur;
+        int tr = wc.radius >= 0 ? wc.radius : t.radius;
+        int rr = tr < 0 ? r : tr >= 99 ? Math.min(w, h) / 2 : tr;
+        if (wc.bgColor != 0) {
+            if (bgAlpha > 0) g.round(0, 0, w, h, rr, (Math.round(bgAlpha * 255) << 24) | (wc.bgColor & 0xFFFFFF));
+        } else if (t.fill && bgAlpha > 0 && t.bgMul > 0) g.round(0, 0, w, h, rr, t.bgColor(bgAlpha, acc));
+        boolean border = wc.border >= 0 ? wc.border == 1 : t.border != 0 && (bgAlpha > 0 || !t.fill);
+        if (border) {
+            int bc = wc.borderColor != 0 ? wc.borderColor : t.border != 0 ? t.borderColor(Math.max(bgAlpha, 0.6f), acc) : acc;
+            g.roundBorder(0, 0, w, h, rr, bc);
+        }
         if (t.bar) g.fill(0, rr > 0 ? rr : 0, 2, h - (rr > 0 ? rr : 0), acc);
     }
 
@@ -108,6 +160,9 @@ public final class Widgets {
         long lastFrame = Anim.now();
 
         MusicW() { super("music"); }
+        public int category() { return CAT_MUSIC; }
+        public String description() { return T.t("Co gra w JustMusic", "What JustMusic is playing"); }
+        public List<Opt> options() { return Arrays.asList(bool("bar", "Pasek postępu", "Progress bar", true), bool("eq", "Animowany korektor", "Animated equalizer", true), bool("times", "Czasy utworu", "Track times", true)); }
         public String name() { return T.t("Muzyka (JustMusic)", "Music (JustMusic)"); }
         public int styles() { return 2; }
         public String styleName(int s) { return s == 0 ? T.t("karta", "card") : T.t("kompaktowy", "compact"); }
@@ -148,7 +203,7 @@ public final class Widgets {
             double tt = nowMs / 1000.0;
             int base = half - (compact ? 3 : 7), maxH = sq - (compact ? 6 : 14);
             for (int i = 0; i < bars; i++) {
-                float k = playing && JustHud.config().animations ? (float) (0.5 + 0.5 * Math.sin(tt * (2 * Math.PI / 0.9) + i * 1.3)) : (i % 2 == 0 ? 0.3f : 0.5f);
+                float k = playing && JustHud.config().animations && flag("eq", true) ? (float) (0.5 + 0.5 * Math.sin(tt * (2 * Math.PI / 0.9) + i * 1.3)) : (i % 2 == 0 ? 0.3f : 0.5f);
                 int bh = Math.max(2, Math.round(2 + (maxH - 2) * k));
                 int bx = -total / 2 + i * (bw + gap);
                 g.fill(bx, base - bh, bx + bw, base, 0xF2FFFFFF);
@@ -178,12 +233,14 @@ public final class Widgets {
             double pos = sample ? 77 + (nowMs / 1000.0) % 100 : st.position();
             float target = vol ? shownVolume : dur > 0 ? (float) Math.min(1, pos / dur) : 0;
             shownProgress = Math.abs(target - shownProgress) > 0.25f ? target : Anim.approach(shownProgress, target, 8f, dt);
-            if (compact) {
+            boolean showBar = flag("bar", true) || vol;
+            if (!showBar) { /* bez paska */ }
+            else if (compact) {
                 if (dur > 0 || vol) bar(g, tx, h - 4, w - tx - 5, shownProgress, vol ? 0xFFFFFFFF : accent());
             } else if (dur > 0 || vol) {
                 int bx = tx, bw2 = w - tx - 8;
                 bar(g, bx, 32, bw2, shownProgress, vol ? 0xFFFFFFFF : accent());
-                if (!vol) {
+                if (!vol && flag("times", true)) {
                     g.small(time(pos), bx, 37, DIM);
                     String d = time(dur);
                     g.small(d, bx + bw2 - g.smallWidth(d), 37, DIM);
@@ -200,6 +257,9 @@ public final class Widgets {
     // ---------- zbroja i przedmioty w rękach ----------
     static final class ArmorW extends Widget {
         ArmorW() { super("armor"); }
+        public int category() { return CAT_PVP; }
+        public String description() { return T.t("Wytrzymałość zbroi i narzędzi", "Armor and tool durability"); }
+        public List<Opt> options() { return Arrays.asList(bool("hands", "Przedmioty w rękach", "Held items", true), bool("bars", "Paski wytrzymałości", "Durability bars", true)); }
         public String name() { return T.t("Wytrzymałość zbroi", "Armor durability"); }
         public int styles() { return 3; }
         public String styleName(int s) { return s == 0 ? T.t("procenty", "percent") : s == 1 ? T.t("wartości", "values") : T.t("poziomo", "horizontal"); }
@@ -212,8 +272,8 @@ public final class Widgets {
                     ItemStack s = p.getItemBySlot(slot);
                     if (!s.isEmpty()) out.add(s);
                 }
-                if (p.getMainHandItem().isDamageableItem()) out.add(p.getMainHandItem());
-                if (p.getOffhandItem().isDamageableItem()) out.add(p.getOffhandItem());
+                if (flag("hands", true) && p.getMainHandItem().isDamageableItem()) out.add(p.getMainHandItem());
+                if (flag("hands", true) && p.getOffhandItem().isDamageableItem()) out.add(p.getOffhandItem());
             }
             if (out.isEmpty() && preview) {
                 // przykład do edytora (bez świata część wersji nie pozwala tworzyć przedmiotów)
@@ -277,13 +337,13 @@ public final class Widgets {
                     g.item(s, x + 1, 4);
                     String l = label(s, 0);
                     g.small(l, x + 9 - g.smallWidth(l) / 2f, 22, color(s));
-                    if (s.isDamageableItem()) bar(g, x + 1, 29, 16, frac(s), color(s) | 0xFF000000);
+                    if (s.isDamageableItem() && flag("bars", true)) bar(g, x + 1, 29, 16, frac(s), color(s) | 0xFF000000);
                 } else {
                     int y = 4 + i * 19;
                     g.item(s, 6, y);
                     int tx = 6 + 16 + 5;
                     g.text(label(s, style), tx, y + 2, color(s));
-                    if (s.isDamageableItem()) bar(g, tx, y + 12, w - tx - 7, frac(s), color(s) | 0xFF000000);
+                    if (s.isDamageableItem() && flag("bars", true)) bar(g, tx, y + 12, w - tx - 7, frac(s), color(s) | 0xFF000000);
                 }
             }
         }
@@ -292,6 +352,9 @@ public final class Widgets {
     // ---------- efekty mikstur z czasem do końca ----------
     static final class EffectsW extends Widget {
         EffectsW() { super("effects"); }
+        public int category() { return CAT_PVP; }
+        public String description() { return T.t("Efekty z ikonami i czasem", "Effects with icons and time"); }
+        public List<Opt> options() { return Arrays.asList(bool("hideInf", "Ukryj nieskończone", "Hide infinite", false), bool("names", "Nazwy efektów", "Effect names", true)); }
         public String name() { return T.t("Efekty mikstur", "Potion effects"); }
         public int styles() { return 5; }
         public String styleName(int s) {
@@ -332,6 +395,7 @@ public final class Widgets {
                 out.add(sample(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE, 20 * 95));
                 out.add(sample(net.minecraft.world.effect.MobEffects.REGENERATION, 20 * 8));
             }
+            if (flag("hideInf", false)) out.removeIf(e -> e.infinite);
             for (E e : out) if (!e.infinite) maxTicks.merge(e.name, e.ticks, Math::max);
             return out;
         }
@@ -357,7 +421,8 @@ public final class Widgets {
             if (style == 2) return new int[] { 6 + l.size() * 22, 30 };
             if (style == 4) return new int[] { 28, 6 + l.size() * 24 };
             int w = 40;
-            for (E e : l) w = Math.max(w, g.width(e.name) + 8 + g.width("88:88"));
+            boolean names = flag("names", true);
+            for (E e : l) w = Math.max(w, (names ? g.width(e.name) + 8 : 0) + g.width("88:88"));
             int lead = style == 1 ? 10 : 13;
             int row = style == 3 ? 17 : style == 0 ? 13 : 12;
             return new int[] { w + 10 + lead, 5 + l.size() * row };
@@ -383,7 +448,7 @@ public final class Widgets {
                     int tx;
                     if (style == 1) { g.round(6, y + 1, 6, 6, 2, e.color); tx = 16; }
                     else { if (!g.effect(e.icon, 5, y - 1, 10)) g.round(6, y + 1, 7, 7, 2, e.color); tx = 19; }
-                    g.text(e.name, tx, y, TEXT);
+                    if (flag("names", true)) g.text(e.name, tx, y, TEXT);
                     g.text(t, w - 7 - g.width(t), y, ending ? WARN : DIM);
                     if (style == 3 && !e.infinite) {
                         int max = Math.max(e.ticks, maxTicks.getOrDefault(e.name, e.ticks));
@@ -398,6 +463,9 @@ public final class Widgets {
     // ---------- strzały, totemy i bloki w ręce ----------
     static final class AmmoW extends Widget {
         AmmoW() { super("ammo"); }
+        public int category() { return CAT_PVP; }
+        public String description() { return T.t("Liczniki przedmiotów", "Item counters"); }
+        public List<Opt> options() { return Arrays.asList(bool("arrows", "Strzały", "Arrows", true), bool("totems", "Totemy", "Totems", true), bool("blocks", "Bloki w ręce", "Blocks in hand", true)); }
         public String name() { return T.t("Strzały, totemy, bloki", "Arrows, totems, blocks"); }
 
         static int count(LocalPlayer p, Item... items) {
@@ -416,10 +484,10 @@ public final class Widgets {
                 int arrows = count(p, Items.ARROW, Items.SPECTRAL_ARROW, Items.TIPPED_ARROW);
                 Item main = p.getMainHandItem().getItem();
                 boolean bow = main == Items.BOW || main == Items.CROSSBOW || p.getOffhandItem().getItem() == Items.BOW || p.getOffhandItem().getItem() == Items.CROSSBOW;
-                if (arrows > 0 || bow) out.add(new Object[] { new ItemStack(Items.ARROW), arrows });
+                if ((arrows > 0 || bow) && flag("arrows", true)) out.add(new Object[] { new ItemStack(Items.ARROW), arrows });
                 int totems = count(p, Items.TOTEM_OF_UNDYING);
-                if (totems > 0) out.add(new Object[] { new ItemStack(Items.TOTEM_OF_UNDYING), totems });
-                if (main instanceof BlockItem) out.add(new Object[] { new ItemStack(main), count(p, main) });
+                if (totems > 0 && flag("totems", true)) out.add(new Object[] { new ItemStack(Items.TOTEM_OF_UNDYING), totems });
+                if (main instanceof BlockItem && flag("blocks", true)) out.add(new Object[] { new ItemStack(main), count(p, main) });
             }
             if (out.isEmpty() && preview) {
                 ItemStack a = stack(Items.ARROW), t = stack(Items.TOTEM_OF_UNDYING);
@@ -453,6 +521,8 @@ public final class Widgets {
     // ---------- współrzędne i kierunek ----------
     static final class CoordsW extends Widget {
         CoordsW() { super("coords"); }
+        public String description() { return T.t("X Y Z i kierunek", "X Y Z and facing"); }
+        public List<Opt> options() { return Arrays.asList(bool("nether", "Przelicznik Nether ↔ świat", "Nether ↔ overworld", false), bool("label", "Nagłówek POZYCJA", "POSITION header", true)); }
         public String name() { return T.t("Współrzędne", "Coordinates"); }
         public int styles() { return 2; }
         public String styleName(int s) { return s == 0 ? T.t("z kierunkiem", "with facing") : T.t("jedna linia", "single line"); }
@@ -463,8 +533,14 @@ public final class Widgets {
             String dir = "north";
             if (p != null) { x = p.getBlockX(); y = p.getBlockY(); z = p.getBlockZ(); dir = p.getDirection().getName(); }
             String xyz = x + "  " + y + "  " + z;
-            if (cfg().style == 1) return new String[] { xyz };
-            return new String[] { xyz, facing(dir) };
+            String other = null;
+            if (flag("nether", false)) {
+                boolean nether = false;
+                try { nether = Minecraft.getInstance().level != null && Minecraft.getInstance().level.dimension() == net.minecraft.world.level.Level.NETHER; } catch (Throwable ignored) {}
+                other = nether ? T.t("Świat: ", "World: ") + (x * 8) + "  " + (z * 8) : "Nether: " + Math.floorDiv(x, 8) + "  " + Math.floorDiv(z, 8);
+            }
+            if (cfg().style == 1) return other == null ? new String[] { xyz } : new String[] { xyz, other };
+            return other == null ? new String[] { xyz, facing(dir) } : new String[] { xyz, facing(dir), other };
         }
 
         static String facing(String d) {
@@ -481,16 +557,19 @@ public final class Widgets {
             String[] l = lines();
             int w = g.smallWidth("XYZ");
             for (String s : l) w = Math.max(w, g.width(s));
-            return new int[] { w + 16, (cfg().style == 1 ? 8 : 15) + l.length * 10 };
+            boolean head = cfg().style != 1 && flag("label", true);
+            return new int[] { w + 16, (head ? 15 : 8) + l.length * 10 - (head ? 0 : 2) };
         }
 
         public void render(Gfx g, int w, int h, boolean preview) {
             card(g, w, h);
             String[] l = lines();
-            if (cfg().style == 1) { g.text(l[0], 8, 4, TEXT); return; }
-            g.small(T.t("POZYCJA", "POSITION"), 8, 5, DIM);
-            g.round(w - 9, 5, 3, 3, 1, accent());
-            for (int i = 0; i < l.length; i++) g.text(l[i], 8, 13 + i * 10, i == 0 ? TEXT : DIM);
+            boolean head = cfg().style != 1 && flag("label", true);
+            if (head) {
+                g.small(T.t("POZYCJA", "POSITION"), 8, 5, DIM);
+                g.round(w - 9, 5, 3, 3, 1, accent());
+            }
+            for (int i = 0; i < l.length; i++) g.text(l[i], 8, (head ? 13 : 4) + i * 10, i == 0 ? TEXT : DIM);
         }
     }
 
@@ -502,6 +581,9 @@ public final class Widgets {
         long lastTick;
 
         SpeedW() { super("speed"); }
+        public int category() { return CAT_PLAYER; }
+        public String description() { return T.t("Prędkość ruchu", "Movement speed"); }
+        public List<Opt> options() { return Arrays.asList(choice("unit", "Jednostka", "Unit", 0, new String[] { "m/s", "km/h" }, new String[] { "m/s", "km/h" }), bool("bar", "Pasek", "Bar", true)); }
         public String name() { return T.t("Prędkość", "Speed"); }
 
         void sample() {
@@ -525,8 +607,8 @@ public final class Widgets {
             card(g, w, h);
             float v = preview && !has ? 5.6f : speed;
             g.small(T.t("PRĘDKOŚĆ", "SPEED"), 8, 5, DIM);
-            g.text(String.format("%.1f m/s", v), 8, 13, TEXT);
-            bar(g, 8, h - 3, w - 16, Math.min(1, v / 20f), accent());
+            g.text(opt("unit", 0) == 1 ? String.format("%.1f km/h", v * 3.6f) : String.format("%.1f m/s", v), 8, 13, TEXT);
+            if (flag("bar", true)) bar(g, 8, h - 3, w - 16, Math.min(1, v / 20f), accent());
         }
     }
 
@@ -534,26 +616,40 @@ public final class Widgets {
     static final class FpsW extends Widget {
         FpsW() { super("fps"); }
         public String name() { return "FPS"; }
+        public String description() { return T.t("Klatki na sekundę", "Frames per second"); }
+        public List<Opt> options() { return Arrays.asList(bool("dot", "Kolorowa kropka", "Color dot", true), bool("label", "Napis FPS", "FPS label", true)); }
 
-        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(JustHud.fps() + " FPS") + 20, 15 }; }
+        String label() { return br(JustHud.fps() + (flag("label", true) ? " FPS" : "")); }
+
+        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(label()) + (flag("dot", true) ? 20 : 12), 15 }; }
 
         public void render(Gfx g, int w, int h, boolean preview) {
             card(g, w, h, 6);
             int fps = JustHud.fps();
             int c = fps >= 60 ? GOOD : fps >= 30 ? WARN : BAD;
-            g.round(7, 5, 5, 5, 2, c);
-            g.text(fps + " FPS", 15, 4, TEXT);
+            boolean dot = flag("dot", true);
+            if (dot) g.round(7, 5, 5, 5, 2, c);
+            g.text(label(), dot ? 15 : 6, 4, TEXT);
         }
     }
 
     // ---------- zegar i dzień w grze ----------
     static final class ClockW extends Widget {
         ClockW() { super("clock"); }
+        public String description() { return T.t("Godzina i dzień w grze", "Time and game day"); }
+        public List<Opt> options() { return Arrays.asList(bool("h12", "Format 12-godzinny", "12-hour format", false), bool("sec", "Sekundy", "Seconds", false)); }
         public String name() { return T.t("Zegar i dzień", "Clock & day"); }
         public int styles() { return 2; }
         public String styleName(int s) { return s == 0 ? T.t("godzina + dzień w grze", "time + game day") : T.t("tylko godzina", "time only"); }
 
-        String real() { LocalTime t = LocalTime.now(); return String.format("%02d:%02d", t.getHour(), t.getMinute()); }
+        String real() {
+            LocalTime t = LocalTime.now();
+            int hh = t.getHour();
+            String suf = "";
+            if (flag("h12", false)) { suf = hh < 12 ? " AM" : " PM"; hh = hh % 12 == 0 ? 12 : hh % 12; }
+            String s = flag("sec", false) ? String.format("%02d:%02d:%02d", hh, t.getMinute(), t.getSecond()) : String.format("%02d:%02d", hh, t.getMinute());
+            return br(s + suf);
+        }
 
         String game() {
             long dt = JustHud.dayTime();
@@ -584,6 +680,7 @@ public final class Widgets {
     // ---------- kompas (pasek z kierunkami jak w Lunar) ----------
     static final class CompassW extends Widget {
         CompassW() { super("compass"); }
+        public String description() { return T.t("Pasek kierunków", "Direction strip"); }
         public String name() { return T.t("Kompas", "Compass"); }
         public int styles() { return 3; }
         public String styleName(int s) { return s == 0 ? T.t("pasek", "strip") : s == 1 ? T.t("pasek ze stopniami", "strip with degrees") : T.t("tekst", "text"); }
@@ -647,6 +744,8 @@ public final class Widgets {
     static final class PingW extends Widget {
         PingW() { super("ping"); }
         public String name() { return "Ping"; }
+        public String description() { return T.t("Opóźnienie do serwera", "Server latency"); }
+        public List<Opt> options() { return Arrays.asList(bool("bars", "Kreski sygnału", "Signal bars", true)); }
 
         static int ping() {
             Minecraft mc = Minecraft.getInstance();
@@ -662,10 +761,10 @@ public final class Widgets {
         static String label(boolean preview) {
             int p = ping();
             if (p < 0 && preview) p = 42;
-            return p < 0 ? "— ms" : p + " ms";
+            return br(p < 0 ? "— ms" : p + " ms");
         }
 
-        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(label(preview)) + 20, 15 }; }
+        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(label(preview)) + (flag("bars", true) ? 20 : 12), 15 }; }
 
         public void render(Gfx g, int w, int h, boolean preview) {
             card(g, w, h, 6);
@@ -674,8 +773,242 @@ public final class Widgets {
             int c = p < 0 ? DIM : p < 80 ? GOOD : p < 180 ? WARN : BAD;
             // trzy kreski sygnału
             int bars = p < 0 ? 0 : p < 80 ? 3 : p < 180 ? 2 : 1;
-            for (int i = 0; i < 3; i++) g.fill(6 + i * 2, 10 - (i + 1) * 2, 7 + i * 2, 10, i < bars ? c : TRACK);
-            g.text(label(preview), 15, 4, TEXT);
+            boolean sb = flag("bars", true);
+            if (sb) for (int i = 0; i < 3; i++) g.fill(6 + i * 2, 10 - (i + 1) * 2, 7 + i * 2, 10, i < bars ? c : TRACK);
+            g.text(label(preview), sb ? 15 : 6, 4, TEXT);
+        }
+    }
+
+    // ---------- klawisze WASD + myszka (keystrokes) ----------
+    static final class KeystrokesW extends Widget {
+        final float[] lvl = new float[7];
+        long last = Anim.now();
+        KeystrokesW() { super("keystrokes"); }
+        public String name() { return T.t("Klawisze (WASD)", "Keystrokes"); }
+        public int category() { return CAT_PVP; }
+        public String description() { return T.t("Wciśnięte klawisze i myszka", "Pressed keys and mouse"); }
+        public List<Opt> options() {
+            return Arrays.asList(bool("mouse", "Przyciski myszy", "Mouse buttons", true), bool("space", "Spacja", "Space bar", true),
+                    bool("cps", "CPS na przyciskach", "CPS on buttons", true), choice("size", "Wielkość klawiszy", "Key size", 1, new String[] { "mała", "średnia", "duża" }, new String[] { "small", "medium", "large" }));
+        }
+
+        int k() { return new int[] { 14, 18, 22 }[Math.floorMod(opt("size", 1), 3)]; }
+
+        public int[] size(Gfx g, boolean preview) {
+            int k = k(), gap = 2;
+            int h = 2 * k + gap + k;
+            if (flag("mouse", true)) h += gap + k;
+            if (flag("space", true)) h += gap + Math.max(8, k / 2);
+            return new int[] { 3 * k + 2 * gap, h };
+        }
+
+        static String keyLabel(net.minecraft.client.KeyMapping m, String def) {
+            try {
+                String s = m.getTranslatedKeyMessage().getString();
+                if (s.isEmpty()) return def;
+                return s.length() > 3 ? s.substring(0, 3) : s;
+            } catch (Throwable e) { return def; }
+        }
+
+        void key(Gfx g, int x, int y, int w, int h, int i, boolean down, String label, String sub) {
+            long now = Anim.now();
+            float dt = Math.min(0.1f, (now - last) / 1000f);
+            lvl[i] = JustHud.config().animations ? Anim.approach(lvl[i], down ? 1f : 0f, down ? 30f : 9f, dt) : (down ? 1f : 0f);
+            g.push(x, y, 1f);
+            card(g, w, h, 3);
+            if (lvl[i] > 0.01f) {
+                int a = Math.round(lvl[i] * 0xE6);
+                g.round(0, 0, w, h, 3, (a << 24) | (accent() & 0xFFFFFF));
+            }
+            int tc = lvl[i] > 0.5f ? 0xFFFFFFFF : TEXT;
+            if (sub == null) g.text(label, (w - g.width(label)) / 2, (h - 8) / 2 + 1, tc);
+            else {
+                g.text(label, (w - g.width(label)) / 2, h / 2 - 7, tc);
+                g.small(sub, (w - g.smallWidth(sub)) / 2f, h / 2f + 2, lvl[i] > 0.5f ? 0xFFFFFFFF : DIM);
+            }
+            g.pop();
+        }
+
+        public void render(Gfx g, int w, int h, boolean preview) {
+            Minecraft mc = Minecraft.getInstance();
+            net.minecraft.client.Options o = mc.options;
+            boolean free = JustHud.screen(mc) == null;
+            int k = k(), gap = 2, y = 0;
+            key(g, k + gap, y, k, k, 0, free && o.keyUp.isDown(), keyLabel(o.keyUp, "W"), null);
+            y += k + gap;
+            key(g, 0, y, k, k, 1, free && o.keyLeft.isDown(), keyLabel(o.keyLeft, "A"), null);
+            key(g, k + gap, y, k, k, 2, free && o.keyDown.isDown(), keyLabel(o.keyDown, "S"), null);
+            key(g, 2 * (k + gap), y, k, k, 3, free && o.keyRight.isDown(), keyLabel(o.keyRight, "D"), null);
+            y += k + gap;
+            if (flag("mouse", true)) {
+                int mw = (w - gap) / 2;
+                boolean cps = flag("cps", true) && k >= 18;
+                key(g, 0, y, mw, k, 4, free && o.keyAttack.isDown(), T.t("LPM", "LMB"), cps ? Clicks.cps(true) + " CPS" : null);
+                key(g, mw + gap, y, w - mw - gap, k, 5, free && o.keyUse.isDown(), T.t("PPM", "RMB"), cps ? Clicks.cps(false) + " CPS" : null);
+                y += k + gap;
+            }
+            if (flag("space", true)) {
+                int sh = Math.max(8, k / 2);
+                key(g, 0, y, w, sh, 6, free && o.keyJump.isDown(), "", null);
+                g.fill(w / 2 - 8, y + sh / 2, w / 2 + 8, y + sh / 2 + 1, lvl[6] > 0.5f ? 0xFFFFFFFF : DIM);
+            }
+            last = Anim.now();
+        }
+    }
+
+    /** Liczenie kliknięć (CPS) – próbkowane co klatkę HUD. */
+    static final class Clicks {
+        static final java.util.ArrayDeque<Long> L = new java.util.ArrayDeque<>(), R = new java.util.ArrayDeque<>();
+        static boolean wasL, wasR;
+
+        static void poll() {
+            Minecraft mc = Minecraft.getInstance();
+            boolean free = mc.player != null && JustHud.screen(mc) == null;
+            boolean l = free && mc.options.keyAttack.isDown(), r = free && mc.options.keyUse.isDown();
+            long now = Anim.now();
+            if (l && !wasL) L.addLast(now);
+            if (r && !wasR) R.addLast(now);
+            wasL = l; wasR = r;
+            while (!L.isEmpty() && now - L.peekFirst() > 1000) L.pollFirst();
+            while (!R.isEmpty() && now - R.peekFirst() > 1000) R.pollFirst();
+        }
+
+        static int cps(boolean left) {
+            long now = Anim.now();
+            java.util.ArrayDeque<Long> q = left ? L : R;
+            int n = 0;
+            for (long t : q) if (now - t <= 1000) n++;
+            return n;
+        }
+    }
+
+    // ---------- CPS ----------
+    static final class CpsW extends Widget {
+        CpsW() { super("cps"); }
+        public String name() { return "CPS"; }
+        public int category() { return CAT_PVP; }
+        public String description() { return T.t("Kliknięcia na sekundę", "Clicks per second"); }
+        public List<Opt> options() { return Arrays.asList(bool("right", "Prawy przycisk", "Right button", true), bool("label", "Napis CPS", "CPS label", true)); }
+
+        String label() {
+            String s = String.valueOf(Clicks.cps(true));
+            if (flag("right", true)) s += " | " + Clicks.cps(false);
+            return br(s + (flag("label", true) ? " CPS" : ""));
+        }
+
+        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(label()) + 12, 15 }; }
+
+        public void render(Gfx g, int w, int h, boolean preview) {
+            card(g, w, h, 6);
+            g.text(label(), 6, 4, TEXT);
+        }
+    }
+
+    // ---------- czas sesji ----------
+    static final class SessionW extends Widget {
+        static long start;
+        SessionW() { super("session"); }
+        public String name() { return T.t("Czas gry", "Session time"); }
+        public String description() { return T.t("Jak długo grasz w tym świecie", "Time in this world"); }
+
+        static String text() {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player == null) start = 0;
+            else if (start == 0) start = Anim.now();
+            long s = start == 0 ? 754 : (Anim.now() - start) / 1000;
+            return String.format("%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+        }
+
+        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(br(text())) + 22, 15 }; }
+
+        public void render(Gfx g, int w, int h, boolean preview) {
+            card(g, w, h, 6);
+            g.ring(10, 7, 3, 1, DIM);
+            g.fill(10, 5, 11, 8, DIM);
+            g.text(br(text()), 16, 4, TEXT);
+        }
+    }
+
+    // ---------- adres serwera ----------
+    static final class ServerW extends Widget {
+        ServerW() { super("server"); }
+        public String name() { return T.t("Serwer", "Server"); }
+        public String description() { return T.t("Adres serwera, na którym grasz", "Address of the server"); }
+        public List<Opt> options() { return Arrays.asList(bool("sp", "Pokazuj w grze jednoosobowej", "Show in singleplayer", true), choice("what", "Pokazuj", "Show", 0, new String[] { "adres", "nazwę" }, new String[] { "address", "name" })); }
+
+        String text(boolean preview) {
+            Minecraft mc = Minecraft.getInstance();
+            net.minecraft.client.multiplayer.ServerData d = mc.getCurrentServer();
+            if (d == null) return mc.player == null && preview ? "play.example.net" : flag("sp", true) ? T.t("Jeden gracz", "Singleplayer") : null;
+            return opt("what", 0) == 1 && d.name != null && !d.name.isEmpty() ? d.name : d.ip;
+        }
+
+        public int[] size(Gfx g, boolean preview) {
+            String t = text(preview);
+            return t == null ? null : new int[] { g.width(br(t)) + 22, 15 };
+        }
+
+        public void render(Gfx g, int w, int h, boolean preview) {
+            String t = text(preview);
+            if (t == null) return;
+            card(g, w, h, 6);
+            g.fill(6, 4, 13, 6, accent()); g.fill(6, 7, 13, 9, accent()); g.fill(6, 10, 13, 12, DIM);
+            g.text(br(t), 16, 4, TEXT);
+        }
+    }
+
+    // ---------- pamięć ----------
+    static final class MemoryW extends Widget {
+        MemoryW() { super("memory"); }
+        public String name() { return T.t("Pamięć RAM", "Memory"); }
+        public String description() { return T.t("Ile pamięci zużywa gra", "Game memory usage"); }
+        public List<Opt> options() { return Arrays.asList(bool("bar", "Pasek", "Bar", true), bool("gb", "Pokaż GB", "Show GB", true)); }
+
+        static long[] mem() {
+            Runtime r = Runtime.getRuntime();
+            return new long[] { r.totalMemory() - r.freeMemory(), r.maxMemory() };
+        }
+
+        String text() {
+            long[] m = mem();
+            int pct = (int) (m[0] * 100 / Math.max(1, m[1]));
+            String s = "RAM " + pct + "%";
+            if (flag("gb", true)) s += String.format(" · %.1f/%.1f GB", m[0] / 1073741824.0, m[1] / 1073741824.0);
+            return br(s);
+        }
+
+        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(text()) + 12, flag("bar", true) ? 19 : 15 }; }
+
+        public void render(Gfx g, int w, int h, boolean preview) {
+            card(g, w, h, 5);
+            long[] m = mem();
+            float p = m[0] / (float) Math.max(1, m[1]);
+            g.text(text(), 6, 4, TEXT);
+            if (flag("bar", true)) bar(g, 6, h - 5, w - 12, p, p > 0.85f ? BAD : p > 0.65f ? WARN : accent());
+        }
+    }
+
+    // ---------- głód i nasycenie ----------
+    static final class FoodW extends Widget {
+        FoodW() { super("food"); }
+        public String name() { return T.t("Głód i nasycenie", "Hunger & saturation"); }
+        public int category() { return CAT_PLAYER; }
+        public String description() { return T.t("Ukryte nasycenie jako liczba", "Hidden saturation as a number"); }
+        public List<Opt> options() { return Arrays.asList(bool("bar", "Pasek nasycenia", "Saturation bar", true)); }
+
+        public int[] size(Gfx g, boolean preview) { return new int[] { 6 + 16 + 4 + g.width("20 · 20.0") + 8, 22 }; }
+
+        public void render(Gfx g, int w, int h, boolean preview) {
+            card(g, w, h);
+            LocalPlayer p = Minecraft.getInstance().player;
+            int food = p == null ? 18 : p.getFoodData().getFoodLevel();
+            float sat = p == null ? 5.2f : p.getFoodData().getSaturationLevel();
+            ItemStack icon = stack(Items.COOKED_BEEF);
+            if (icon != null) g.item(icon, 5, 3);
+            int tx = 6 + 16 + 4;
+            g.text(String.valueOf(food), tx, 4, food <= 6 ? BAD : TEXT);
+            g.text(String.format("· %.1f", sat), tx + g.width(String.valueOf(food)) + 3, 4, DIM);
+            if (flag("bar", true)) bar(g, tx, 15, w - tx - 7, sat / 20f, WARN);
         }
     }
 

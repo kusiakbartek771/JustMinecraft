@@ -62,6 +62,7 @@ public final class JustHud {
         Minecraft mc = Minecraft.getInstance();
         if (!config().enabled || hudHidden(mc) || screen(mc) instanceof EditorScreen) return;
         if (mc.player == null) return;
+        Widgets.Clicks.poll();
         Gfx g = new Gfx(graphics);
         Crosshair.renderHud(g);
         Widgets.reset(g);
@@ -131,6 +132,32 @@ public final class JustHud {
         return r;
     }
 
+    /** Podgląd widżetu wpasowany w prostokąt (karty na liście widżetów). */
+    static void drawWidgetAt(Gfx g, Widgets.Widget w, int x, int y, int maxW, int maxH) {
+        int[] sz;
+        try {
+            sz = w.size(g, true);
+        } catch (Throwable e) {
+            sz = null;
+        }
+        if (sz == null || sz[0] <= 0 || sz[1] <= 0) {
+            String s = w.name();
+            g.small(g.fit(s, Math.round(maxW / 0.75f)), x + (maxW - Math.min(maxW, g.smallWidth(s))) / 2f, y + maxH / 2f - 3, 0xFF8B91A3);
+            return;
+        }
+        float s = Math.min(1.25f, Math.min(maxW / (float) sz[0], maxH / (float) sz[1]));
+        float dx = x + (maxW - sz[0] * s) / 2f, dy = y + (maxH - sz[1] * s) / 2f;
+        g.push(dx, dy, s);
+        try {
+            Widgets.begin(w, g);
+            w.render(g, sz[0], sz[1], true);
+        } catch (Throwable e) {
+            LOG("Błąd podglądu " + w.id + ": " + e);
+        } finally {
+            g.pop();
+        }
+    }
+
     /** Pozycja z kotwicy (siatka 3×3) i przesunięcia; widżet nie wychodzi poza ekran. */
     static int[] place(Config.WidgetCfg c, int w, int h, int sw, int sh) {
         int W = Math.round(w * c.scale), H = Math.round(h * c.scale);
@@ -161,6 +188,12 @@ public final class JustHud {
                 if (th != null) config().theme = th;
                 if (Boolean.getBoolean("justhud.selftestLight")) config().editorLight = true;
                 openEditor();
+                // -Djusthud.selftestMods=all albo =<id widżetu> – lista widżetów / opcje
+                String mods = System.getProperty("justhud.selftestMods");
+                if (mods != null) {
+                    for (String id : new String[] { "keystrokes", "cps", "fps", "clock" }) config().widget(id).on = true;
+                    setScreen(mc, new ModsScreen(screen(mc), mods.equals("all") ? null : mods));
+                }
                 LOG("selftest: edytor otwarty");
             } else if (selftestAt > 0 && !selftestShot && Anim.now() - selftestAt > 4000) {
                 selftestShot = true;
@@ -206,7 +239,7 @@ public final class JustHud {
         }
     }
 
-    static net.minecraft.client.gui.screens.Screen screen(Minecraft mc) {
+    public static net.minecraft.client.gui.screens.Screen screen(Minecraft mc) {
         //#if MC >= 26.3
         return mc.gui.screen();
         //#else

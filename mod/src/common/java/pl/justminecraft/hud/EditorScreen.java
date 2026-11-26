@@ -216,7 +216,6 @@ public class EditorScreen extends Screen {
         text(grip, 6 + g.width("JustHUD") + 5, cy, pDim);
         cy += 14;
 
-        if (selected != null && Widgets.byId(selected) != null) { widgetPage(c, Widgets.byId(selected)); return; }
 
         // zakładki
         String[] tabs = { T.t("Widżety", "Widgets"), T.t("Wygląd", "Look"), T.t("Celownik", "Crosshair"), T.t("Klawisze", "Keys") };
@@ -245,18 +244,33 @@ public class EditorScreen extends Screen {
         row(T.t("Gotowe", "Done"), c.accent, b -> onClose());
     }
 
+    private void openMods(String id) {
+        JustHud.save();
+        JustHud.setScreen(net.minecraft.client.Minecraft.getInstance(), new ModsScreen(this, id));
+    }
+
     private void widgetsTab(Config c) {
-        header(T.t("WIDŻETY", "WIDGETS"));
-        for (Widgets.Widget w : Widgets.ALL) {
+        // duży przycisk jak „MODS” w Lunar
+        if (!dry) {
+            boolean hot = lmx >= 6 && lmx < PW - 6 && lmy >= cy && lmy < cy + 20;
+            g.round(6, cy, PW - 12, 20, 4, hot ? Anim.lerpColor(c.accent, 0xFFFFFFFF, 0.15f) : c.accent);
+            String s = T.t("▦  Wszystkie widżety i opcje", "▦  All widgets & options");
+            g.text(s, (PW - g.width(s)) / 2, cy + 6, 0xFFFFFFFF);
+            rows.add(screenRow(6, cy, PW - 12, 20, b -> openMods(null)));
+        }
+        cy += 25;
+        header(T.t("SZYBKIE WŁĄCZANIE", "QUICK TOGGLE"));
+        int colW = (PW - 12) / 2;
+        for (int i = 0; i < Widgets.ALL.size(); i++) {
+            Widgets.Widget w = Widgets.ALL.get(i);
             Config.WidgetCfg wc = w.cfg();
-            String gear = T.t("ustaw ›", "edit ›");
-            int gw = g.width(gear);
-            click(6, cy, PW - 12 - gw - 8, (wc.on ? "■ " : "□ ") + w.name(), wc.on ? pText : pDim, b -> { wc.on = !wc.on; JustHud.save(); });
-            click(PW - 6 - gw, cy, gw, gear, pDim, b -> selected = w.id);
-            cy += ROW;
+            int x = 6 + (i % 2) * colW;
+            // PPM = opcje widżetu
+            click(x, cy, colW - 6, (wc.on ? "■ " : "□ ") + w.name(), wc.on ? pText : pDim, b -> { if (b == 1) openMods(w.id); else { wc.on = !wc.on; JustHud.save(); } });
+            if (i % 2 == 1 || i == Widgets.ALL.size() - 1) cy += ROW;
         }
         cy += 2;
-        small(T.t("Kliknij widżet na ekranie, żeby go ustawić.", "Click a widget on screen to edit it."));
+        small(T.t("Klik widżetu na ekranie albo PPM na liście = opcje.", "Click a widget on screen or right-click here = options."));
     }
 
     private void lookTab(Config c) {
@@ -358,51 +372,6 @@ public class EditorScreen extends Screen {
         }
         cy += 2;
         small(T.t("Edytor otworzysz też z menu pauzy (przycisk w lewym górnym rogu).", "You can also open the editor from the pause menu (top-left button)."));
-    }
-
-    // ---------- ustawienia jednego widżetu ----------
-    private void widgetPage(Config c, Widgets.Widget w) {
-        Config.WidgetCfg wc = w.cfg();
-        click(6, cy, PW - 12, "‹ " + T.t("Wróć", "Back"), pDim, b -> selected = null);
-        cy += ROW;
-        text(w.name(), 6, cy, pText);
-        cy += 13;
-        toggle(T.t("Widoczny", "Visible"), wc.on, v -> wc.on = v);
-        if (w.styles() > 1) row(T.t("Styl: ", "Style: ") + w.styleName(wc.style), pText, b -> { wc.style = cycle(wc.style, w.styles(), b); JustHud.save(); });
-        String th = wc.theme == null || wc.theme.isEmpty() ? T.t("jak wszystkie (", "global (") + Theme.get(c.theme).name() + ")" : Theme.get(wc.theme).name();
-        row(T.t("Motyw: ", "Theme: ") + th, pText, b -> {
-            int n = Theme.ALL.size() + 1;
-            int cur = wc.theme == null || wc.theme.isEmpty() ? 0 : Theme.index(wc.theme) + 1;
-            cur = cycle(cur, n, b);
-            wc.theme = cur == 0 ? "" : Theme.ALL.get(cur - 1).id;
-            JustHud.save();
-        });
-        row(T.t("Tło: ", "Background: ") + (wc.background < 0 ? T.t("jak wszystkie", "global") : Math.round(wc.background * 100) + "%"), pText, b -> {
-            wc.background = cycleBg(wc.background, b, true);
-            JustHud.save();
-        });
-        row(T.t("Rozmiar: ", "Size: ") + Math.round(wc.scale * 100) + "%   " + T.t("(LPM +, PPM −)", "(LMB +, RMB −)"), pText, b -> {
-            wc.scale = Math.max(0.5f, Math.min(2.5f, Math.round((wc.scale + (b == 1 ? -0.1f : 0.1f)) * 10) / 10f));
-            JustHud.save();
-        });
-        cy += 2;
-        header(T.t("KOLOR TEKSTU", "TEXT COLOR"));
-        swatches(Config.COLORS, wc.textColor, true, col -> wc.textColor = col);
-        cy += 3;
-        row(T.t("Wyśrodkuj w poziomie", "Center horizontally"), pText, b -> {
-            int row = wc.anchor / 3;
-            wc.anchor = row * 3 + 1;
-            wc.x = 0;
-            JustHud.save();
-        });
-        row(T.t("Przywróć pozycję i wygląd", "Reset position and look"), Widgets.BAD, b -> {
-            Config.WidgetCfg d = Config.defaults().widgets.get(w.id);
-            if (d != null) { wc.anchor = d.anchor; wc.x = d.x; wc.y = d.y; }
-            wc.scale = 1f; wc.style = 0; wc.theme = ""; wc.textColor = 0; wc.background = -1f;
-            JustHud.save();
-        });
-        cy += 3;
-        row(T.t("Gotowe", "Done"), c.accent, b -> selected = null);
     }
 
     // ---------- elementy panelu ----------
@@ -532,7 +501,7 @@ public class EditorScreen extends Screen {
                 JustHud.save();
                 return true;
             }
-            if (button == 2) { selected = hovered.id; panelHidden = false; return true; }
+            if (button == 2) { openMods(hovered.id); return true; }
             if (button == 0) {
                 int[] r = rect(hovered);
                 if (r != null) {
@@ -606,8 +575,9 @@ public class EditorScreen extends Screen {
             return true;
         }
         if (dragging == null) return false;
-        if (!moved) { selected = dragging.id; panelHidden = false; } // klik bez przesuwania = ustawienia widżetu
+        String clicked = !moved ? dragging.id : null; // klik bez przesuwania = opcje widżetu
         dragging = null;
+        if (clicked != null) { guideX = guideY = -1; openMods(clicked); return true; }
         guideX = guideY = -1;
         JustHud.save();
         return true;
