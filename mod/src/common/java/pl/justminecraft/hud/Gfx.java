@@ -10,10 +10,13 @@ public final class Gfx {
     public final GuiGraphics g;
     public final Font font;
     public float alpha = 1f;
+    /** cień tekstu (zależy od ustawienia i motywu) */
+    public boolean shadow;
 
     public Gfx(GuiGraphics g) {
         this.g = g;
         this.font = Minecraft.getInstance().font;
+        this.shadow = JustHud.config().shadow;
     }
 
     /** Kolor z przezroczystością całego widżetu. */
@@ -93,9 +96,9 @@ public final class Gfx {
         int c = a(argb);
         if (((c >>> 24) & 0xFF) < 8) return x + font.width(s);
         //#if MC >= 26.3
-        g.text(font, s, x, y, c, JustHud.config().shadow);
+        g.text(font, s, x, y, c, shadow);
         //#else
-        g.drawString(font, s, x, y, c, JustHud.config().shadow);
+        g.drawString(font, s, x, y, c, shadow);
         //#endif
         return x + font.width(s);
     }
@@ -124,6 +127,48 @@ public final class Gfx {
         g.renderItem(stack, x, y);
         g.renderItemDecorations(font, stack, x, y);
         //#endif
+    }
+
+    /** Ikona efektu mikstury (Holder albo MobEffect – zależnie od wersji); false = brak ikony. */
+    public boolean effect(Object effect, int x, int y, int size) {
+        if (effect == null) return false;
+        try {
+            //#if MC >= 26.3
+            @SuppressWarnings("unchecked")
+            net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> h = (net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>) effect;
+            g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, net.minecraft.client.gui.Hud.getMobEffectSprite(h), x, y, size, size);
+            //#elif MC >= 1.21.6
+            @SuppressWarnings("unchecked")
+            net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> h = (net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>) effect;
+            g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, net.minecraft.client.gui.Gui.getMobEffectSprite(h), x, y, size, size);
+            //#elif MC >= 1.20.5
+            @SuppressWarnings("unchecked")
+            net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> h = (net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>) effect;
+            g.blit(x, y, 0, size, size, Minecraft.getInstance().getMobEffectTextures().get(h));
+            //#else
+            g.blit(x, y, 0, size, size, Minecraft.getInstance().getMobEffectTextures().get((net.minecraft.world.effect.MobEffect) effect));
+            //#endif
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** Okrąg o promieniu r (grubość t) – z poziomych odcinków, bez tekstur. */
+    public void ring(int cx, int cy, float r, int t, int argb) {
+        float ro = r + 0.5f, ri = Math.max(0, r + 0.5f - t);
+        int R = (int) Math.ceil(ro);
+        for (int dy = -R; dy < R; dy++) {
+            float yc = dy + 0.5f;
+            float xo = (float) Math.sqrt(Math.max(0, ro * ro - yc * yc));
+            float xi = yc * yc < ri * ri ? (float) Math.sqrt(ri * ri - yc * yc) : -1;
+            int o = Math.round(xo);
+            if (o <= 0) continue;
+            if (xi < 0) { fill(cx - o, cy + dy, cx + o, cy + dy + 1, argb); continue; }
+            int i = Math.round(xi);
+            fill(cx - o, cy + dy, cx - i, cy + dy + 1, argb);
+            fill(cx + i, cy + dy, cx + o, cy + dy + 1, argb);
+        }
     }
 
     public void push(float x, float y, float scale) {

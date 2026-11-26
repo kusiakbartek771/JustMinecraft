@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "pl.justminecraft.hud.fabric.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["GuiMixin", "MinecraftMixin"],
+  "client": ["GuiMixin", "MinecraftMixin", "PauseScreenMixin"],
   "injectors": { "defaultRequire": 1 }
 }

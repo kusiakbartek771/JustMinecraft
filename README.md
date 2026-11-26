@@ -15,7 +15,7 @@ Działa na **Windows, Linux i macOS**. Aktualizuje się sam – jednym kliknięc
 | 📦 **Instancje** | osobne instalacje z własnymi modami i światami, ikony (emoji/obraz), okładki, kolory, grupy, ulubione, duplikowanie, import folderu `.minecraft` lub innego launchera, wybór folderu instalacji |
 | 🧩 **Modrinth i CurseForge** | wyszukiwarka modów, modpacków, resource packów, shaderów i datapacków; automatyczne zależności; shadery same doinstalowują Iris/Oculus; sprawdzanie i instalacja aktualizacji; rozpoznawanie ręcznie dodanych modów po SHA1 |
 | ⚡ **Wydajność** | równoległe pobieranie z weryfikacją SHA1, profile JVM (G1GC / ZGC / słaby PC), automatyczny dobór RAM do liczby modów, „Pakiet wydajności” jednym kliknięciem (Sodium/Embeddium, Lithium, FerriteCore, ModernFix, EntityCulling…), GameMode i dedykowana karta graficzna na Linuksie |
-| 🖥️ **JustHUD – widżety w grze** | wbudowane w launcher, w stylu JustMusic: muzyka z JustMusic (okładka z korektorem, pasek z czasem, głośność), wytrzymałość zbroi, efekty mikstur z czasem, strzały/totemy/bloki, współrzędne, prędkość, FPS, zegar; w grze **J** otwiera edytor (przeciąganie, rozmiar, styl, kolor, tło, animacje, klawisze muzyki i głośności) |
+| 🖥️ **JustHUD – widżety w grze** | wbudowane w launcher, w stylu JustMusic: muzyka z JustMusic (okładka z korektorem, pasek z czasem, głośność), wytrzymałość zbroi, efekty mikstur z czasem, strzały/totemy/bloki, współrzędne, prędkość, FPS, zegar; w grze **J** albo przycisk w menu pauzy otwiera edytor (przeciąganie z przyciąganiem, 18 motywów ciemnych i jasnych, własny celownik, ustawienia każdego widżetu, ikony efektów, kompas, ping, klawisze muzyki) |
 | 🩺 **Sprawdzanie modów** | przed startem: brakujące zależności, mody na inny loader lub inną wersję gry, duplikaty, znane niezgodne pary – „Napraw i graj” doinstalowuje, podmienia albo wyłącza |
 | 🌍 **Światy** | mapa z góry (przesuwanie, powiększanie, gracz, spawn, Nether/End), seed, tryb, czas gry, statystyki; automatyczne kopie po wyjściu z gry i przywracanie jednym kliknięciem |
 | 🤝 **Ze znajomymi** | „Graj ze znajomymi” przez e4mc (bez przekierowania portów – adres trafia do schowka), kod paczki `JUST1-…` do wklejenia u znajomego, eksport `.mrpack` i całej instancji `.zip` |
@@ -49,7 +49,15 @@ Pliki, których autorzy zablokowali pobieranie poza stroną CurseForge, launcher
 ## JustHUD (widżety w grze)
 
 Launcher sam dokłada JustHUD do instancji Fabric, Quilt, Forge i NeoForge (Minecraft 1.20.1, 1.20.6, 1.21.1, 1.21.11, 26.3).
-Wyłączysz go w ustawieniach instancji albo globalnie (Ustawienia → Gra i wydajność). W grze naciśnij **J**.
+Wyłączysz go w ustawieniach instancji albo globalnie (Ustawienia → Gra i wydajność).
+
+Edytor otworzysz w świecie klawiszem **J** albo przyciskiem **✎ JustHUD** w lewym górnym rogu menu pauzy (Esc).
+- przeciągnij widżet, żeby go przesunąć (przyciąga się do krawędzi, środka i innych widżetów; Shift wyłącza przyciąganie), strzałki przesuwają o 1 px
+- kliknij widżet, żeby otworzyć jego ustawienia: styl, własny motyw, tło, rozmiar, kolor tekstu, wyśrodkowanie
+- kółko myszy zmienia rozmiar, prawy przycisk przełącza styl, Tab chowa panel; panel przesuniesz za nagłówek
+- **Wygląd**: 18 motywów – ciemne (Just, Lunar, Pigułka, Neon, Pasek, Akcent, Kontur, Bez tła) i jasne (Jasny, Lunar jasny, Szkło, Papier, Pastel, Śnieg, Jasna pigułka, Mięta, Niebo, Brzoskwinia), akcent, tło, jasny panel edytora
+- **Celownik**: własny celownik (9 kształtów, długość, przerwa, grubość, obrys, kolor, inny kolor na stworzeniu, wskaźnik ataku)
+- efekty mikstur z ikonami (5 stylów), nowe widżety: kompas i ping
 Kod moda jest w [`mod/`](mod) – `npm run mod:build` buduje wszystkie wersje i kopiuje je do `assets/justhud/`.
 
 ## Konta

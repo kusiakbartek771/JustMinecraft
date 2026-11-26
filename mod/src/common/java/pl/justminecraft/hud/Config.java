@@ -12,7 +12,9 @@ import java.util.Map;
 /** Ustawienia JustHUD (config/justhud.json). Wszystko zmienia się w edytorze w grze (domyślnie klawisz J). */
 public class Config {
     public static final int[] ACCENTS = { 0xFF7C5CFF, 0xFF5B8CFF, 0xFF38BDF8, 0xFF14B8A6, 0xFF4ADE80, 0xFFA3E635, 0xFFFACC15, 0xFFFF9F43, 0xFFFF7A45, 0xFFFF3D5E, 0xFFFF4FD8, 0xFFC084FC };
-    public static final float[] BACKGROUNDS = { 0f, 0.25f, 0.4f, 0.55f, 0.7f, 0.85f };
+    public static final float[] BACKGROUNDS = { 0f, 0.25f, 0.4f, 0.55f, 0.7f, 0.85f, 1f };
+    /** kolory tekstu i celownika: biały, czarny, szary + akcenty */
+    public static final int[] COLORS = { 0xFFFFFFFF, 0xFF111111, 0xFF9AA0B2, 0xFFFF3D5E, 0xFFFF9F43, 0xFFFACC15, 0xFF4ADE80, 0xFF14B8A6, 0xFF38BDF8, 0xFF5B8CFF, 0xFF7C5CFF, 0xFFFF4FD8 };
 
     public static class WidgetCfg {
         public boolean on = true;
@@ -22,6 +24,12 @@ public class Config {
         public int y;
         public float scale = 1f;
         public int style;
+        /** motyw tylko dla tego widżetu ("" = globalny) */
+        public String theme = "";
+        /** kolor tekstu (0 = z motywu) */
+        public int textColor;
+        /** przezroczystość tła (-1 = globalna) */
+        public float background = -1f;
 
         WidgetCfg() {}
         WidgetCfg(boolean on, int anchor, int x, int y, int style) { this.on = on; this.anchor = anchor; this.x = x; this.y = y; this.style = style; }
@@ -33,6 +41,30 @@ public class Config {
     public boolean shadow = true;
     public boolean animations = true;
     public boolean hideMusicWhenIdle = false;
+    public String theme = "just";
+    /** jasny panel edytora */
+    public boolean editorLight = false;
+    /** przyciąganie do krawędzi, środka ekranu i innych widżetów przy przeciąganiu */
+    public boolean snap = true;
+    /** przycisk JustHUD w menu pauzy */
+    public boolean pauseButton = true;
+    /** pozycja panelu edytora (lewy górny róg; -1 = na środku) */
+    public int panelX = -1, panelY = -1;
+
+    // ---------- celownik ----------
+    public boolean crosshair = false;
+    /** 0 krzyż, 1 krzyż z kropką, 2 kropka, 3 okrąg, 4 okrąg z kropką, 5 T, 6 nawiasy, 7 X, 8 plus pełny */
+    public int chStyle = 0;
+    public int chSize = 5;
+    public int chGap = 2;
+    public int chThick = 1;
+    public int chColor = 0xFFFFFFFF;
+    public boolean chOutline = true;
+    /** inny kolor, gdy celujesz w stworzenie */
+    public boolean chEntity = true;
+    public int chEntityColor = 0xFFFF3D5E;
+    /** wskaźnik ładowania ataku pod celownikiem */
+    public boolean chCooldown = true;
     public int editorKey = com.mojang.blaze3d.platform.InputConstants.KEY_J;
     public int playPauseKey = -1;
     public int nextKey = -1;
@@ -52,6 +84,8 @@ public class Config {
         c.widgets.put("speed", new WidgetCfg(false, 8, -6, -6, 0));
         c.widgets.put("fps", new WidgetCfg(false, 2, -6, 6, 0));
         c.widgets.put("clock", new WidgetCfg(false, 1, 0, 6, 0));
+        c.widgets.put("compass", new WidgetCfg(false, 1, 0, 24, 0));
+        c.widgets.put("ping", new WidgetCfg(false, 2, -6, 24, 0));
         return c;
     }
 
@@ -76,6 +110,8 @@ public class Config {
                 Config c = GSON.fromJson(new String(Files.readAllBytes(file), StandardCharsets.UTF_8), Config.class);
                 if (c != null) {
                     if (c.widgets == null) c.widgets = new LinkedHashMap<>();
+                    if (c.theme == null) c.theme = "just";
+                    for (WidgetCfg w : c.widgets.values()) if (w != null && w.theme == null) w.theme = "";
                     for (Map.Entry<String, WidgetCfg> e : d.widgets.entrySet()) c.widgets.putIfAbsent(e.getKey(), e.getValue());
                     return c;
                 }

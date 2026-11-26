@@ -19,8 +19,36 @@ import java.util.List;
  * cienkie paski postępu, małe szare podpisy. Każdy widżet zna swój rozmiar (do kotwiczenia) i rysuje się od (0,0).
  */
 public final class Widgets {
-    public static final int TEXT = 0xFFEEF0F6, DIM = 0xFF8B91A3, GOOD = 0xFF4ADE80, WARN = 0xFFFACC15, BAD = 0xFFFF3D5E, PINK = 0xFFF0509F;
+    // kolory zależą od motywu widżetu – ustawia je begin() przed rysowaniem każdego widżetu
+    public static int TEXT = 0xFFEEF0F6, DIM = 0xFF8B91A3, GOOD = 0xFF4ADE80, WARN = 0xFFFACC15, BAD = 0xFFFF3D5E;
+    public static final int PINK = 0xFFF0509F;
+    static int TRACK = 0x33FFFFFF;
+    static Theme theme = Theme.ALL.get(0);
+    static float bgAlpha = 0.55f;
     static final int R = 4; // promień kart (jak --radius-sm w JustMusic)
+
+    /** Motyw i kolory dla widżetu (globalne albo jego własne). */
+    static void begin(Widget w, Gfx g) {
+        Config c = JustHud.config();
+        Config.WidgetCfg wc = w.cfg();
+        theme = Theme.get(wc.theme == null || wc.theme.isEmpty() ? c.theme : wc.theme);
+        bgAlpha = wc.background >= 0 ? wc.background : c.background;
+        boolean lightBg = theme.light && theme.bgMul > 0.5f && bgAlpha >= 0.2f;
+        TEXT = wc.textColor != 0 ? wc.textColor : lightBg || !theme.light ? theme.text : 0xFFFFFFFF;
+        DIM = wc.textColor != 0 ? (0xB0 << 24) | (wc.textColor & 0xFFFFFF) : lightBg || !theme.light ? theme.dim : 0xFFD8DCE6;
+        GOOD = lightBg ? 0xFF16A34A : 0xFF4ADE80;
+        WARN = lightBg ? 0xFFCA8A04 : 0xFFFACC15;
+        BAD = lightBg ? 0xFFE11D48 : 0xFFFF3D5E;
+        TRACK = lightBg ? 0x26000000 : 0x33FFFFFF;
+        g.shadow = c.shadow && (theme.shadow || !lightBg);
+    }
+
+    /** Kolory panelu edytora i innych miejsc poza widżetami. */
+    static void reset(Gfx g) {
+        TEXT = 0xFFEEF0F6; DIM = 0xFF8B91A3; GOOD = 0xFF4ADE80; WARN = 0xFFFACC15; BAD = 0xFFFF3D5E; TRACK = 0x33FFFFFF;
+        theme = Theme.ALL.get(0);
+        g.shadow = JustHud.config().shadow;
+    }
 
     public abstract static class Widget {
         public final String id;
@@ -34,22 +62,28 @@ public final class Widgets {
         public Config.WidgetCfg cfg() { return JustHud.config().widget(id); }
     }
 
-    public static final List<Widget> ALL = Arrays.asList(new MusicW(), new ArmorW(), new EffectsW(), new AmmoW(), new CoordsW(), new SpeedW(), new FpsW(), new ClockW());
+    public static final List<Widget> ALL = Arrays.asList(new MusicW(), new ArmorW(), new EffectsW(), new AmmoW(), new CoordsW(), new SpeedW(), new FpsW(), new ClockW(), new CompassW(), new PingW());
+
+    public static Widget byId(String id) {
+        for (Widget w : ALL) if (w.id.equals(id)) return w;
+        return null;
+    }
 
     // ---------- wygląd kart ----------
     static void card(Gfx g, int w, int h) { card(g, w, h, R); }
 
     static void card(Gfx g, int w, int h, int r) {
-        float bg = JustHud.config().background;
-        if (bg <= 0) return;
-        int a = Math.round(bg * 255);
-        g.round(0, 0, w, h, r, (a << 24) | 0x15171D);
-        g.roundBorder(0, 0, w, h, r, (Math.round(a * 0.9f) << 24) | 0x262A35);
+        Theme t = theme;
+        int acc = JustHud.config().accent;
+        int rr = t.radius < 0 ? r : t.radius >= 99 ? Math.min(w, h) / 2 : t.radius;
+        if (t.fill && bgAlpha > 0 && t.bgMul > 0) g.round(0, 0, w, h, rr, t.bgColor(bgAlpha, acc));
+        if (t.border != 0 && (bgAlpha > 0 || !t.fill)) g.roundBorder(0, 0, w, h, rr, t.borderColor(bgAlpha, acc));
+        if (t.bar) g.fill(0, rr > 0 ? rr : 0, 2, h - (rr > 0 ? rr : 0), acc);
     }
 
     /** Cienki pasek postępu jak w odtwarzaczu JustMusic. */
     static void bar(Gfx g, int x, int y, int w, float p, int color) {
-        g.round(x, y, w, 2, 1, 0x33FFFFFF);
+        g.round(x, y, w, 2, 1, TRACK);
         int fw = Math.round(w * Math.max(0, Math.min(1, p)));
         if (fw > 0) g.round(x, y, fw, 2, 1, color);
     }
@@ -60,7 +94,7 @@ public final class Widgets {
         return t / 60 + ":" + String.format("%02d", t % 60);
     }
 
-    static int accent() { return JustHud.config().accent; }
+    static int accent() { return theme.bg == -1 ? 0xFFFFFFFF : JustHud.config().accent; }
 
     static ItemStack stack(Item item) {
         try { return new ItemStack(item); } catch (Throwable e) { return null; }
@@ -259,10 +293,23 @@ public final class Widgets {
     static final class EffectsW extends Widget {
         EffectsW() { super("effects"); }
         public String name() { return T.t("Efekty mikstur", "Potion effects"); }
+        public int styles() { return 5; }
+        public String styleName(int s) {
+            switch (s) {
+                case 0: return T.t("ikony + lista", "icons + list");
+                case 1: return T.t("kolorowe kropki", "color dots");
+                case 2: return T.t("tylko ikony", "icons only");
+                case 3: return T.t("z paskiem czasu", "with time bar");
+                default: return T.t("ikony w kolumnie", "icon column");
+            }
+        }
+
+        /** najdłuższy czas widziany dla efektu – do paska czasu */
+        final java.util.Map<String, Integer> maxTicks = new java.util.HashMap<>();
 
         static final class E {
-            final String name; final int color; final int ticks; final boolean infinite;
-            E(String n, int c, int t, boolean inf) { name = n; color = c; ticks = t; infinite = inf; }
+            final String name; final int color; final int ticks; final boolean infinite; final Object icon;
+            E(String n, int c, int t, boolean inf, Object icon) { name = n; color = c; ticks = t; infinite = inf; this.icon = icon; }
         }
 
         List<E> effects(boolean preview) {
@@ -272,43 +319,77 @@ public final class Widgets {
                 for (MobEffectInstance e : p.getActiveEffects()) {
                     //#if MC >= 1.20.5
                     net.minecraft.world.effect.MobEffect eff = e.getEffect().value();
+                    Object icon = e.getEffect();
                     //#else
                     net.minecraft.world.effect.MobEffect eff = e.getEffect();
+                    Object icon = eff;
                     //#endif
                     String n = eff.getDisplayName().getString() + (e.getAmplifier() > 0 ? " " + roman(e.getAmplifier() + 1) : "");
-                    out.add(new E(n, 0xFF000000 | eff.getColor(), e.getDuration(), e.isInfiniteDuration()));
+                    out.add(new E(n, 0xFF000000 | eff.getColor(), e.getDuration(), e.isInfiniteDuration(), icon));
                 }
             }
             if (out.isEmpty() && preview) {
-                out.add(new E(T.t("Szybkość II", "Speed II"), 0xFF33EBFF, 20 * 95, false));
-                out.add(new E(T.t("Regeneracja", "Regeneration"), 0xFFCD5CAB, 20 * 8, false));
+                out.add(sample(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE, 20 * 95));
+                out.add(sample(net.minecraft.world.effect.MobEffects.REGENERATION, 20 * 8));
             }
+            for (E e : out) if (!e.infinite) maxTicks.merge(e.name, e.ticks, Math::max);
             return out;
         }
 
+        //#if MC >= 1.20.5
+        static E sample(net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> h, int ticks) {
+            return new E(h.value().getDisplayName().getString(), 0xFF000000 | h.value().getColor(), ticks, false, h);
+        }
+        //#else
+        static E sample(net.minecraft.world.effect.MobEffect m, int ticks) {
+            return new E(m.getDisplayName().getString(), 0xFF000000 | m.getColor(), ticks, false, m);
+        }
+        //#endif
+
         static String roman(int n) { return n >= 1 && n <= 10 ? new String[] { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }[n - 1] : String.valueOf(n); }
+
+        static String left(E e) { return e.infinite ? "∞" : time(e.ticks / 20.0); }
 
         public int[] size(Gfx g, boolean preview) {
             List<E> l = effects(preview);
             if (l.isEmpty()) return null;
+            int style = cfg().style;
+            if (style == 2) return new int[] { 6 + l.size() * 22, 30 };
+            if (style == 4) return new int[] { 28, 6 + l.size() * 24 };
             int w = 40;
             for (E e : l) w = Math.max(w, g.width(e.name) + 8 + g.width("88:88"));
-            return new int[] { w + 20, 6 + l.size() * 12 };
+            int lead = style == 1 ? 10 : 13;
+            int row = style == 3 ? 17 : style == 0 ? 13 : 12;
+            return new int[] { w + 10 + lead, 5 + l.size() * row };
         }
 
         public void render(Gfx g, int w, int h, boolean preview) {
             card(g, w, h);
             List<E> l = effects(preview);
+            int style = cfg().style;
             for (int i = 0; i < l.size(); i++) {
                 E e = l.get(i);
-                int y = 4 + i * 12;
-                g.round(6, y + 1, 6, 6, 2, e.color);
                 boolean ending = !e.infinite && e.ticks < 200;
                 float oldA = g.alpha;
                 if (ending && JustHud.config().animations) g.alpha = oldA * (float) (0.55 + 0.45 * Math.sin(Anim.now() / 140.0));
-                g.text(e.name, 16, y, TEXT);
-                String t = e.infinite ? "∞" : time(e.ticks / 20.0);
-                g.text(t, w - 7 - g.width(t), y, ending ? WARN : DIM);
+                String t = left(e);
+                if (style == 2 || style == 4) {
+                    int x = style == 2 ? 6 + i * 22 : 5, y = style == 2 ? 3 : 3 + i * 24;
+                    if (!g.effect(e.icon, x + 1, y, 18)) g.round(x + 5, y + 4, 10, 10, 3, e.color);
+                    g.small(t, x + 10 - g.smallWidth(t) / 2f, y + 19, ending ? WARN : DIM);
+                } else {
+                    int row = style == 3 ? 17 : style == 0 ? 13 : 12;
+                    int y = 4 + i * row;
+                    int tx;
+                    if (style == 1) { g.round(6, y + 1, 6, 6, 2, e.color); tx = 16; }
+                    else { if (!g.effect(e.icon, 5, y - 1, 10)) g.round(6, y + 1, 7, 7, 2, e.color); tx = 19; }
+                    g.text(e.name, tx, y, TEXT);
+                    g.text(t, w - 7 - g.width(t), y, ending ? WARN : DIM);
+                    if (style == 3 && !e.infinite) {
+                        int max = Math.max(e.ticks, maxTicks.getOrDefault(e.name, e.ticks));
+                        bar(g, tx, y + 11, w - tx - 7, max > 0 ? e.ticks / (float) max : 0, e.color);
+                    }
+                }
                 g.alpha = oldA;
             }
         }
@@ -497,6 +578,104 @@ public final class Widgets {
                 String gm = game();
                 g.small(gm, (w - g.smallWidth(gm)) / 2f, 18, DIM);
             }
+        }
+    }
+
+    // ---------- kompas (pasek z kierunkami jak w Lunar) ----------
+    static final class CompassW extends Widget {
+        CompassW() { super("compass"); }
+        public String name() { return T.t("Kompas", "Compass"); }
+        public int styles() { return 3; }
+        public String styleName(int s) { return s == 0 ? T.t("pasek", "strip") : s == 1 ? T.t("pasek ze stopniami", "strip with degrees") : T.t("tekst", "text"); }
+
+        static float heading() {
+            LocalPlayer p = Minecraft.getInstance().player;
+            float yaw = p == null ? 180f : p.getYRot();
+            float h = (yaw + 180f) % 360f;
+            return h < 0 ? h + 360f : h;
+        }
+
+        static String dir(float h) {
+            String[] n = { T.t("Pn", "N"), T.t("Pn-Wsch", "NE"), T.t("Wsch", "E"), T.t("Pd-Wsch", "SE"), T.t("Pd", "S"), T.t("Pd-Zach", "SW"), T.t("Zach", "W"), T.t("Pn-Zach", "NW") };
+            return n[Math.round(h / 45f) % 8];
+        }
+
+        public int[] size(Gfx g, boolean preview) {
+            int style = cfg().style;
+            if (style == 2) return new int[] { g.width(T.t("Pn-Wsch", "NE") + " 360°") + 16, 15 };
+            return new int[] { 150, style == 1 ? 26 : 18 };
+        }
+
+        public void render(Gfx g, int w, int h, boolean preview) {
+            card(g, w, h);
+            float hd = heading();
+            int style = cfg().style;
+            if (style == 2) {
+                String s = dir(hd) + " " + Math.round(hd) % 360 + "°";
+                g.text(s, (w - g.width(s)) / 2, 4, TEXT);
+                return;
+            }
+            String[] lab = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+            float ppd = (w - 16) / 180f; // 180° widoczne
+            int cx = w / 2;
+            for (int d = 0; d < 360; d += 15) {
+                float off = d - hd;
+                while (off > 180) off -= 360;
+                while (off < -180) off += 360;
+                if (Math.abs(off) > 88) continue;
+                int x = Math.round(cx + off * ppd);
+                float fade = 1f - Math.abs(off) / 90f;
+                float oa = g.alpha;
+                g.alpha = oa * Math.max(0.15f, fade);
+                if (d % 45 == 0) {
+                    String l = lab[d / 45];
+                    int c = d == 0 ? BAD : d % 90 == 0 ? TEXT : DIM;
+                    g.text(l, x - g.width(l) / 2, 4, c);
+                } else g.fill(x, 6, x + 1, 10, DIM);
+                g.alpha = oa;
+            }
+            g.fill(cx, 1, cx + 1, 3, accent());
+            g.fill(cx - 1, 1, cx + 2, 2, accent());
+            if (style == 1) {
+                String s = Math.round(hd) % 360 + "°";
+                g.small(s, cx - g.smallWidth(s) / 2f, 16, DIM);
+            }
+        }
+    }
+
+    // ---------- ping ----------
+    static final class PingW extends Widget {
+        PingW() { super("ping"); }
+        public String name() { return "Ping"; }
+
+        static int ping() {
+            Minecraft mc = Minecraft.getInstance();
+            try {
+                if (mc.player == null || mc.getConnection() == null) return -1;
+                net.minecraft.client.multiplayer.PlayerInfo pi = mc.getConnection().getPlayerInfo(mc.player.getUUID());
+                return pi == null ? -1 : pi.getLatency();
+            } catch (Throwable e) {
+                return -1;
+            }
+        }
+
+        static String label(boolean preview) {
+            int p = ping();
+            if (p < 0 && preview) p = 42;
+            return p < 0 ? "— ms" : p + " ms";
+        }
+
+        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(label(preview)) + 20, 15 }; }
+
+        public void render(Gfx g, int w, int h, boolean preview) {
+            card(g, w, h, 6);
+            int p = ping();
+            if (p < 0 && preview) p = 42;
+            int c = p < 0 ? DIM : p < 80 ? GOOD : p < 180 ? WARN : BAD;
+            // trzy kreski sygnału
+            int bars = p < 0 ? 0 : p < 80 ? 3 : p < 180 ? 2 : 1;
+            for (int i = 0; i < 3; i++) g.fill(6 + i * 2, 10 - (i + 1) * 2, 7 + i * 2, 10, i < bars ? c : TRACK);
+            g.text(label(preview), 15, 4, TEXT);
         }
     }
 

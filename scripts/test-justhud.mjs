@@ -13,7 +13,7 @@ const [loader = 'fabric', mcv = '1.21.1', shot] = process.argv.slice(2);
 const root = path.resolve('test-data');
 const instance = {
   id: `hud-${loader}-${mcv}`, dir: path.join(root, 'instances', `hud-${loader}-${mcv}`), loader, mc: mcv,
-  memory: { min: 512, max: 3072 }, jvmArgs: '-Djusthud.selftest=true -Djusthud.selftestMs=9000',
+  memory: { min: 512, max: 3072 }, jvmArgs: '-Djusthud.selftest=true -Djusthud.selftestMs=9000 ' + (process.env.HUD_ARGS || ''),
 };
 const account = { name: 'Tester', uuid: crypto.randomUUID(), type: 'offline' };
 const ctx = { onStatus: (s) => console.log('•', s), onProgress: () => {}, onVersionId: (id) => { instance.versionId = id; } };

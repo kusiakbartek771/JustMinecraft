@@ -63,12 +63,44 @@ public final class JustHud {
         if (!config().enabled || hudHidden(mc) || screen(mc) instanceof EditorScreen) return;
         if (mc.player == null) return;
         Gfx g = new Gfx(graphics);
+        Crosshair.renderHud(g);
+        Widgets.reset(g);
         Bench.frame(g);
         for (Widgets.Widget w : Widgets.ALL) {
             Config.WidgetCfg c = w.cfg();
             if (!c.on) continue;
             drawWidget(g, w, false);
         }
+        Widgets.reset(g);
+    }
+
+    /** Otwiera edytor (klawisz, przycisk w menu pauzy). */
+    public static void openEditor() {
+        ensureStarted();
+        setScreen(Minecraft.getInstance(), new EditorScreen());
+    }
+
+    /** Przycisk „JustHUD” do menu pauzy (dodawany przez mixin / zdarzenie loadera); null = wyłączony. */
+    public static net.minecraft.client.gui.components.Button pauseButton(int screenWidth, int screenHeight) {
+        try {
+            if (!config().enabled || !config().pauseButton) return null;
+        } catch (Throwable e) {
+            return null;
+        }
+        return net.minecraft.client.gui.components.Button.builder(net.minecraft.network.chat.Component.literal("✎ JustHUD"), b -> openEditor())
+                .bounds(6, 6, 76, 20).build();
+    }
+
+    /** Numer przycisku myszy: 0 lewy, 1 prawy, 2 środkowy (w 26.x Mojang numeruje od 1). */
+    static int button(int raw) {
+        //#if MC >= 26.1
+        if (raw == InputConstants.MOUSE_BUTTON_LEFT) return 0;
+        if (raw == InputConstants.MOUSE_BUTTON_RIGHT) return 1;
+        if (raw == InputConstants.MOUSE_BUTTON_MIDDLE) return 2;
+        return raw + 10;
+        //#else
+        return raw;
+        //#endif
     }
 
     static final java.util.Map<String, int[]> lastSizes = new java.util.HashMap<>(), lastRects = new java.util.HashMap<>();
@@ -89,6 +121,7 @@ public final class JustHud {
         lastRects.put(w.id, r);
         g.push(r[0], r[1], c.scale);
         try {
+            Widgets.begin(w, g);
             w.render(g, sz[0], sz[1], preview);
         } catch (Throwable e) {
             LOG("Błąd widżetu " + w.id + ": " + e);
@@ -122,8 +155,12 @@ public final class JustHud {
         if (Boolean.getBoolean("justhud.selftest")) {
             if (selftestAt == 0 && screen(mc) instanceof net.minecraft.client.gui.screens.TitleScreen) {
                 selftestAt = Anim.now();
-                ensureStarted();
-                setScreen(mc, new EditorScreen());
+                // -Djusthud.selftestTab=1 / -Djusthud.selftestTheme=light – do zrzutów nowych zakładek i motywów
+                EditorScreen.tab = Integer.getInteger("justhud.selftestTab", 0);
+                String th = System.getProperty("justhud.selftestTheme");
+                if (th != null) config().theme = th;
+                if (Boolean.getBoolean("justhud.selftestLight")) config().editorLight = true;
+                openEditor();
                 LOG("selftest: edytor otwarty");
             } else if (selftestAt > 0 && !selftestShot && Anim.now() - selftestAt > 4000) {
                 selftestShot = true;
@@ -149,11 +186,14 @@ public final class JustHud {
         ensureStarted();
         Config c = config();
         int[] keys = { c.editorKey, c.playPauseKey, c.nextKey, c.prevKey, c.volUpKey, c.volDownKey };
+        boolean free = screen(mc) == null;
         for (int i = 0; i < keys.length; i++) {
-            boolean down = keys[i] > 0 && screen(mc) == null && isDown(keys[i]);
-            if (down && !wasDown[i]) {
+            // stan klawisza śledzimy zawsze (także przy otwartym ekranie) – inaczej J zamykające edytor
+            // od razu otwierało go ponownie, bo po zamknięciu klawisz wciąż był wciśnięty
+            boolean down = keys[i] > 0 && isDown(keys[i]);
+            if (down && !wasDown[i] && free) {
                 switch (i) {
-                    case 0: setScreen(mc, new EditorScreen()); break;
+                    case 0: openEditor(); break;
                     case 1: Music.command("toggle"); break;
                     case 2: Music.command("next"); break;
                     case 3: Music.command("prev"); break;

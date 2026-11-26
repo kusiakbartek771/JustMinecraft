@@ -31,4 +31,12 @@ public class GuiMixin {
     @Inject(method = "render", at = @At("TAIL"))
     private void justhud$render(GuiGraphics g, float partial, CallbackInfo ci) { JustHud.renderHud(g); }
     //#endif
+
+    // własny celownik JustHUD zastępuje zwykły
+    //#if MC >= 26.3
+    @Inject(method = "extractCrosshair", at = @At("HEAD"), cancellable = true)
+    //#else
+    @Inject(method = "renderCrosshair", at = @At("HEAD"), cancellable = true)
+    //#endif
+    private void justhud$crosshair(CallbackInfo ci) { if (pl.justminecraft.hud.Crosshair.replacesVanilla()) ci.cancel(); }
 }
