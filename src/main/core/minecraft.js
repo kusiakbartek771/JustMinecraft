@@ -27,8 +27,18 @@ async function readJson(file) {
 async function writeJson(file, data) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  await fsp.writeFile(tmp, JSON.stringify(data, null, 2));
-  await fsp.rename(tmp, file);
+  const text = JSON.stringify(data, null, 2);
+  await fsp.writeFile(tmp, text);
+  // Windows: antywirus potrafi chwilę trzymać świeży plik – rename rzuca wtedy EPERM/EBUSY/EACCES
+  for (let i = 0; ; i++) {
+    try { await fsp.rename(tmp, file); return; } catch (e) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
+      if (i >= 5) break;
+      await new Promise((r) => setTimeout(r, 40 * (i + 1)));
+    }
+  }
+  await fsp.writeFile(file, text);
+  await fsp.rm(tmp, { force: true }).catch(() => {});
 }
 
 let manifestMem = null;

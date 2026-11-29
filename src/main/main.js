@@ -23,6 +23,7 @@ const worlds = require('./worlds');
 const packshare = require('./packshare');
 const accounts = require('./accounts');
 const jm = require('./justmusic');
+let bridgeError = null; // np. zajęty port – pokazujemy w zakładce JustMusic
 const updater = require('./updater');
 
 const PKG = require('../../package.json');
@@ -174,7 +175,7 @@ handle('settings:set', (patch) => {
   if (patch.downloads?.concurrency) net.cfg.concurrency = Math.max(2, Math.min(64, Number(patch.downloads.concurrency) || 16));
   if (patch.updates) updater.configure(next.updates);
   if (patch.justmusic && (patch.justmusic.enabled !== undefined || patch.justmusic.port !== undefined)) {
-    if (next.justmusic.enabled) bridge.start(next.justmusic.port).catch((e) => toast(`JustMusic: port ${next.justmusic.port} jest zajęty (${e.code || e.message})`, { error: true }));
+    if (next.justmusic.enabled) bridge.start(next.justmusic.port).then(() => { bridgeError = null; }).catch((e) => { bridgeError = `Port ${next.justmusic.port} jest zajęty przez inny program (${e.code || e.message}). Zmień port poniżej i taki sam ustaw we wtyczce „Minecraft” w JustMusic.`; toast(`JustMusic: port ${next.justmusic.port} jest zajęty (${e.code || e.message})`, { error: true }); });
     else bridge.stop();
     if (oldPort !== next.justmusic.port) setTimeout(() => send('jm:connection', bridge.connected), 300);
   }
@@ -782,7 +783,7 @@ bridge.on('connection', (c) => {
   send('jm:connection', c);
   if (c && pendingJm.length) setTimeout(() => { for (const [cmd, a] of pendingJm.splice(0)) bridge.command(cmd, a); }, 1500);
 });
-handle('jm:status', () => ({ ...jm.detect(S().justmusic.path), connected: bridge.connected, port: bridge.port, state: bridge.state }));
+handle('jm:status', () => ({ ...jm.detect(S().justmusic.path), connected: bridge.connected, port: bridge.port, state: bridge.state, bridgeError: bridge.server ? null : bridgeError }));
 handle('jm:launch', () => jm.launchApp(S().justmusic.path));
 handle('jm:cmd', (cmd, args) => { if (!bridge.connected) throw new Error('JustMusic nie jest połączony'); return bridge.command(cmd, args); });
 handle('jm:installPlugin', async () => jm.installPlugin(path.join(ROOT, 'justmusic-plugin')));
@@ -880,7 +881,7 @@ app.whenReady().then(async () => {
   const s = S();
   net.cfg.concurrency = Math.max(2, Math.min(64, Number(s.downloads.concurrency) || 16));
   createWindow();
-  if (s.justmusic.enabled) bridge.start(s.justmusic.port).catch((e) => console.warn('[justmusic] most nie wystartował:', e.message));
+  if (s.justmusic.enabled) bridge.start(s.justmusic.port).then(() => { bridgeError = null; }).catch((e) => { bridgeError = `Port ${s.justmusic.port} jest zajęty przez inny program (${e.code || e.message}). Zmień port poniżej i taki sam ustaw we wtyczce „Minecraft” w JustMusic.`; console.warn('[justmusic] most nie wystartował:', e.message); });
   updater.init((st) => send('update:status', st), s.updates);
   const id = argLaunch(process.argv);
   if (id) win.webContents.once('did-finish-load', () => launchInstance(id).catch((e) => toast(e.message, { error: true })));

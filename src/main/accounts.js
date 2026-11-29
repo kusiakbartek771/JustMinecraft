@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { writeFileAtomic } = require('./safewrite');
 const { app } = require('electron');
 
 const file = () => path.join(app.getPath('userData'), 'accounts.json');
@@ -13,9 +14,7 @@ function load() {
   return data;
 }
 function save() {
-  fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(`${file()}.tmp`, JSON.stringify(data, null, 2));
-  fs.renameSync(`${file()}.tmp`, file());
+  writeFileAtomic(file(), JSON.stringify(data, null, 2));
 }
 
 const publicView = (a) => ({ id: a.id, type: a.type, name: a.name, uuid: a.uuid, skin: a.skin || null, added: a.added, expired: !!a.expired });

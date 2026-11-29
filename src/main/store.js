@@ -1,6 +1,7 @@
 // Ustawienia aplikacji (JSON z zapisem atomowym i kopią zapasową).
 const fs = require('fs');
 const path = require('path');
+const { writeFileAtomic } = require('./safewrite');
 const { app } = require('electron');
 
 const file = () => path.join(app.getPath('userData'), 'settings.json');
@@ -61,11 +62,9 @@ function saveNow() {
   clearTimeout(timer);
   timer = null;
   const f = file();
-  fs.mkdirSync(path.dirname(f), { recursive: true });
   const json = JSON.stringify(data, null, 2);
   try { if (fs.existsSync(f)) fs.copyFileSync(f, `${f}.bak`); } catch {}
-  fs.writeFileSync(`${f}.tmp`, json);
-  fs.renameSync(`${f}.tmp`, f);
+  try { writeFileAtomic(f, json); } catch (e) { console.error('[store] nie udało się zapisać ustawień:', e.message); }
 }
 
 function save() {

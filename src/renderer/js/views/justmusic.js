@@ -23,6 +23,7 @@ registerView('justmusic', (root) => {
       status.append(h('div.banner.warn', null, h('span.ic', { html: icon('info') }), h('div.grow', { text: t('Integracja z JustMusic jest wyłączona.') }), btn(t('Włącz'), () => saveSettings({ justmusic: { enabled: true } }).then(() => setTimeout(drawAll, 300)), { kind: 'primary', small: true })));
       return;
     }
+    if (info?.bridgeError) status.append(h('div.banner.warn', { style: { marginBottom: '12px' } }, h('span.ic', { html: icon('info') }), h('div.grow', { text: t(info.bridgeError) })));
     const steps = h('div.card.card-pad', null,
       h('div.row', null, h('span.status-dot', { class: S.jm.connected ? 'on' : '' }), h('b', { text: S.jm.connected ? t('Połączono z JustMusic') : t('JustMusic nie jest połączony') }), h('div.spacer'),
         !S.jm.connected && info?.path ? btn(t('Uruchom JustMusic'), () => api('jm:launch').then(() => toast(t('Uruchamiam JustMusic…'))).catch(toastError), { icon: 'play', kind: 'primary', small: true }) : null,
