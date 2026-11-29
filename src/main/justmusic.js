@@ -8,7 +8,7 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const os = require('os');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 
 const PLUGIN_ID = 'minecraft';
@@ -148,11 +148,34 @@ function userDataDir() {
   return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'JustMusic');
 }
 
+/** Windows: ścieżki JustMusic.exe z wpisów „Programy i funkcje” (działa też przy własnym folderze instalacji). */
+let regCache = null, regAt = 0;
+function fromRegistry() {
+  if (regCache && Date.now() - regAt < 30000) return regCache;
+  const out = [];
+  for (const root of ['HKCU', 'HKLM']) {
+    for (const view of ['/reg:64', '/reg:32']) {
+      let txt = '';
+      try { txt = execFileSync('reg', ['query', `${root}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall`, '/s', view], { encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 16 * 1024 * 1024 }); } catch { continue; }
+      for (const block of txt.split(/\r?\n(?=HKEY_)/)) {
+        if (!/^\s+DisplayName\s+REG_SZ\s+JustMusic\b/im.test(block)) continue;
+        const loc = block.match(/^\s+InstallLocation\s+REG_SZ\s+(.+?)\s*$/im);
+        if (loc) out.push(path.join(loc[1].replace(/"/g, ''), 'JustMusic.exe'));
+        const icon = block.match(/^\s+DisplayIcon\s+REG_SZ\s+(.+?)\s*$/im);
+        if (icon) out.push(icon[1].split(',')[0].replace(/"/g, ''));
+      }
+    }
+  }
+  regCache = out; regAt = Date.now();
+  return out;
+}
+
 function candidates() {
   const h = os.homedir();
   if (process.platform === 'win32') {
     const la = process.env.LOCALAPPDATA || path.join(h, 'AppData', 'Local');
-    return [path.join(la, 'Programs', 'JustMusic', 'JustMusic.exe'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'JustMusic', 'JustMusic.exe')];
+    return [path.join(la, 'Programs', 'JustMusic', 'JustMusic.exe'), path.join(la, 'Programs', 'justmusic', 'JustMusic.exe'),
+      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'JustMusic', 'JustMusic.exe')];
   }
   if (process.platform === 'darwin') return ['/Applications/JustMusic.app', path.join(h, 'Applications', 'JustMusic.app')];
   const out = [path.join(h, 'Applications', 'JustMusic.AppImage'), '/opt/JustMusic/justmusic', '/usr/bin/justmusic', path.join(h, '.local', 'bin', 'justmusic')];
@@ -177,7 +200,9 @@ function candidates() {
 
 function detect(custom) {
   const list = custom ? [custom, ...candidates()] : candidates();
-  const found = list.find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || null;
+  const exists = (p) => { try { return fs.existsSync(p); } catch { return false; } };
+  // rejestr czytamy tylko, gdy JustMusic nie leży w domyślnym miejscu (własny folder z JustInstall / instalatora)
+  const found = list.find(exists) || (process.platform === 'win32' ? fromRegistry().find(exists) : null) || null;
   return { path: found, installed: !!found || fs.existsSync(userDataDir()), pluginInstalled: fs.existsSync(path.join(userDataDir(), 'plugins', PLUGIN_ID, 'manifest.json')) };
 }
 
