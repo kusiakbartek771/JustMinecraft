@@ -34,5 +34,14 @@ public final class Anim {
         return (Math.round(aa + (ba - aa) * t) << 24) | (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
     }
 
+    /** Kolor RGB (bez alfy) z odcienia 0..1 przy pełnej jasności – do tęczowego tekstu i celownika. */
+    public static int hue(float h, float sat) {
+        h = (h % 1f + 1f) % 1f;
+        float r = Math.abs(h * 6f - 3f) - 1f, g = 2f - Math.abs(h * 6f - 2f), b = 2f - Math.abs(h * 6f - 4f);
+        r = Math.max(0, Math.min(1, r)); g = Math.max(0, Math.min(1, g)); b = Math.max(0, Math.min(1, b));
+        r = 1f - sat + sat * r; g = 1f - sat + sat * g; b = 1f - sat + sat * b;
+        return (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+    }
+
     private Anim() {}
 }

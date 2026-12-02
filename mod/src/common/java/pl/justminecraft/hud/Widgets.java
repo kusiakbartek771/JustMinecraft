@@ -44,7 +44,13 @@ public final class Widgets {
         BAD = lightBg ? 0xFFE11D48 : 0xFFFF3D5E;
         TRACK = lightBg ? 0x26000000 : 0x33FFFFFF;
         g.shadow = wc.shadow == 1 || (wc.shadow < 0 && c.shadow && (theme.shadow || !lightBg));
+        g.alpha = Math.max(0.1f, Math.min(1f, wc.opacity <= 0 ? 1f : wc.opacity));
+        g.upper = wc.upper;
+        g.chroma = wc.chroma;
     }
+
+    /** Akcent widżetu: własny albo globalny. */
+    static int acc() { return cur.accent != 0 ? cur.accent : JustHud.config().accent; }
 
     static float lum(int rgb) {
         return (0.299f * ((rgb >> 16) & 255) + 0.587f * ((rgb >> 8) & 255) + 0.114f * (rgb & 255)) / 255f;
@@ -85,7 +91,11 @@ public final class Widgets {
     static void reset(Gfx g) {
         TEXT = 0xFFEEF0F6; DIM = 0xFF8B91A3; GOOD = 0xFF4ADE80; WARN = 0xFFFACC15; BAD = 0xFFFF3D5E; TRACK = 0x33FFFFFF;
         theme = Theme.ALL.get(0);
+        cur = new Config.WidgetCfg();
         g.shadow = JustHud.config().shadow;
+        g.alpha = 1f;
+        g.upper = false;
+        g.chroma = false;
     }
 
     public abstract static class Widget {
@@ -118,10 +128,14 @@ public final class Widgets {
 
     static void card(Gfx g, int w, int h, int r) {
         Theme t = theme;
-        int acc = JustHud.config().accent;
+        int acc = acc();
         Config.WidgetCfg wc = cur;
         int tr = wc.radius >= 0 ? wc.radius : t.radius;
         int rr = tr < 0 ? r : tr >= 99 ? Math.min(w, h) / 2 : tr;
+        if (wc.cardShadow) {
+            g.round(1, 2, w, h, rr, 0x30000000);
+            g.round(0, 1, w + 1, h + 1, rr, 0x22000000);
+        }
         if (wc.bgColor != 0) {
             if (bgAlpha > 0) g.round(0, 0, w, h, rr, (Math.round(bgAlpha * 255) << 24) | (wc.bgColor & 0xFFFFFF));
         } else if (t.fill && bgAlpha > 0 && t.bgMul > 0) g.round(0, 0, w, h, rr, t.bgColor(bgAlpha, acc));
@@ -146,7 +160,7 @@ public final class Widgets {
         return t / 60 + ":" + String.format("%02d", t % 60);
     }
 
-    static int accent() { return theme.bg == -1 ? 0xFFFFFFFF : JustHud.config().accent; }
+    static int accent() { return theme.bg == -1 ? 0xFFFFFFFF : acc(); }
 
     static ItemStack stack(Item item) {
         try { return new ItemStack(item); } catch (Throwable e) { return null; }
@@ -354,7 +368,8 @@ public final class Widgets {
         EffectsW() { super("effects"); }
         public int category() { return CAT_PVP; }
         public String description() { return T.t("Efekty z ikonami i czasem", "Effects with icons and time"); }
-        public List<Opt> options() { return Arrays.asList(bool("hideInf", "Ukryj nieskończone", "Hide infinite", false), bool("names", "Nazwy efektów", "Effect names", true)); }
+        public List<Opt> options() { return Arrays.asList(bool("hideInf", "Ukryj nieskończone", "Hide infinite", false), bool("names", "Nazwy efektów", "Effect names", true),
+                bool("time", "Czas do końca", "Time left", true), bool("blink", "Miganie przy końcu", "Blink when ending", true)); }
         public String name() { return T.t("Efekty mikstur", "Potion effects"); }
         public int styles() { return 5; }
         public String styleName(int s) {
@@ -436,12 +451,12 @@ public final class Widgets {
                 E e = l.get(i);
                 boolean ending = !e.infinite && e.ticks < 200;
                 float oldA = g.alpha;
-                if (ending && JustHud.config().animations) g.alpha = oldA * (float) (0.55 + 0.45 * Math.sin(Anim.now() / 140.0));
+                if (ending && JustHud.config().animations && flag("blink", true)) g.alpha = oldA * (float) (0.55 + 0.45 * Math.sin(Anim.now() / 140.0));
                 String t = left(e);
                 if (style == 2 || style == 4) {
                     int x = style == 2 ? 6 + i * 22 : 5, y = style == 2 ? 3 : 3 + i * 24;
                     if (!g.effect(e.icon, x + 1, y, 18)) g.round(x + 5, y + 4, 10, 10, 3, e.color);
-                    g.small(t, x + 10 - g.smallWidth(t) / 2f, y + 19, ending ? WARN : DIM);
+                    if (flag("time", true)) g.small(t, x + 10 - g.smallWidth(t) / 2f, y + 19, ending ? WARN : DIM);
                 } else {
                     int row = style == 3 ? 17 : style == 0 ? 13 : 12;
                     int y = 4 + i * row;
@@ -449,7 +464,7 @@ public final class Widgets {
                     if (style == 1) { g.round(6, y + 1, 6, 6, 2, e.color); tx = 16; }
                     else { if (!g.effect(e.icon, 5, y - 1, 10)) g.round(6, y + 1, 7, 7, 2, e.color); tx = 19; }
                     if (flag("names", true)) g.text(e.name, tx, y, TEXT);
-                    g.text(t, w - 7 - g.width(t), y, ending ? WARN : DIM);
+                    if (flag("time", true)) g.text(t, w - 7 - g.width(t), y, ending ? WARN : DIM);
                     if (style == 3 && !e.infinite) {
                         int max = Math.max(e.ticks, maxTicks.getOrDefault(e.name, e.ticks));
                         bar(g, tx, y + 11, w - tx - 7, max > 0 ? e.ticks / (float) max : 0, e.color);
@@ -465,7 +480,8 @@ public final class Widgets {
         AmmoW() { super("ammo"); }
         public int category() { return CAT_PVP; }
         public String description() { return T.t("Liczniki przedmiotów", "Item counters"); }
-        public List<Opt> options() { return Arrays.asList(bool("arrows", "Strzały", "Arrows", true), bool("totems", "Totemy", "Totems", true), bool("blocks", "Bloki w ręce", "Blocks in hand", true)); }
+        public List<Opt> options() { return Arrays.asList(bool("arrows", "Strzały", "Arrows", true), bool("totems", "Totemy", "Totems", true), bool("blocks", "Bloki w ręce", "Blocks in hand", true),
+                bool("pearls", "Perły Kresu", "Ender pearls", true), bool("gapples", "Złote jabłka", "Golden apples", true), bool("rockets", "Fajerwerki (elytra)", "Firework rockets", false)); }
         public String name() { return T.t("Strzały, totemy, bloki", "Arrows, totems, blocks"); }
 
         static int count(LocalPlayer p, Item... items) {
@@ -487,6 +503,12 @@ public final class Widgets {
                 if ((arrows > 0 || bow) && flag("arrows", true)) out.add(new Object[] { new ItemStack(Items.ARROW), arrows });
                 int totems = count(p, Items.TOTEM_OF_UNDYING);
                 if (totems > 0 && flag("totems", true)) out.add(new Object[] { new ItemStack(Items.TOTEM_OF_UNDYING), totems });
+                int pearls = count(p, Items.ENDER_PEARL);
+                if (pearls > 0 && flag("pearls", true)) out.add(new Object[] { new ItemStack(Items.ENDER_PEARL), pearls });
+                int gapples = count(p, Items.GOLDEN_APPLE, Items.ENCHANTED_GOLDEN_APPLE);
+                if (gapples > 0 && flag("gapples", true)) out.add(new Object[] { new ItemStack(Items.GOLDEN_APPLE), gapples });
+                int rockets = count(p, Items.FIREWORK_ROCKET);
+                if (rockets > 0 && flag("rockets", false)) out.add(new Object[] { new ItemStack(Items.FIREWORK_ROCKET), rockets });
                 if (main instanceof BlockItem && flag("blocks", true)) out.add(new Object[] { new ItemStack(main), count(p, main) });
             }
             if (out.isEmpty() && preview) {
@@ -522,7 +544,9 @@ public final class Widgets {
     static final class CoordsW extends Widget {
         CoordsW() { super("coords"); }
         public String description() { return T.t("X Y Z i kierunek", "X Y Z and facing"); }
-        public List<Opt> options() { return Arrays.asList(bool("nether", "Przelicznik Nether ↔ świat", "Nether ↔ overworld", false), bool("label", "Nagłówek POZYCJA", "POSITION header", true)); }
+        public List<Opt> options() { return Arrays.asList(bool("nether", "Przelicznik Nether ↔ świat", "Nether ↔ overworld", false), bool("label", "Nagłówek POZYCJA", "POSITION header", true),
+                bool("dir", "Kierunek", "Facing", true), bool("axes", "Litery X Y Z", "X Y Z letters", false),
+                choice("dec", "Dokładność", "Precision", 0, new String[] { "bloki", "0.0", "0.00" }, new String[] { "blocks", "0.0", "0.00" })); }
         public String name() { return T.t("Współrzędne", "Coordinates"); }
         public int styles() { return 2; }
         public String styleName(int s) { return s == 0 ? T.t("z kierunkiem", "with facing") : T.t("jedna linia", "single line"); }
@@ -530,17 +554,28 @@ public final class Widgets {
         String[] lines() {
             LocalPlayer p = Minecraft.getInstance().player;
             int x = 0, y = 64, z = 0;
+            double fx = 0.5, fy = 64, fz = 0.5;
             String dir = "north";
-            if (p != null) { x = p.getBlockX(); y = p.getBlockY(); z = p.getBlockZ(); dir = p.getDirection().getName(); }
-            String xyz = x + "  " + y + "  " + z;
+            if (p != null) { x = p.getBlockX(); y = p.getBlockY(); z = p.getBlockZ(); fx = p.getX(); fy = p.getY(); fz = p.getZ(); dir = p.getDirection().getName(); }
+            int dec = Math.floorMod(opt("dec", 0), 3);
+            boolean ax = flag("axes", false);
+            String xyz = (ax ? "X " : "") + num(fx, x, dec) + "  " + (ax ? "Y " : "") + num(fy, y, dec) + "  " + (ax ? "Z " : "") + num(fz, z, dec);
             String other = null;
             if (flag("nether", false)) {
                 boolean nether = false;
                 try { nether = Minecraft.getInstance().level != null && Minecraft.getInstance().level.dimension() == net.minecraft.world.level.Level.NETHER; } catch (Throwable ignored) {}
                 other = nether ? T.t("Świat: ", "World: ") + (x * 8) + "  " + (z * 8) : "Nether: " + Math.floorDiv(x, 8) + "  " + Math.floorDiv(z, 8);
             }
-            if (cfg().style == 1) return other == null ? new String[] { xyz } : new String[] { xyz, other };
-            return other == null ? new String[] { xyz, facing(dir) } : new String[] { xyz, facing(dir), other };
+            List<String> out = new ArrayList<>();
+            out.add(xyz);
+            if (cfg().style != 1 && flag("dir", true)) out.add(facing(dir));
+            if (other != null) out.add(other);
+            return out.toArray(new String[0]);
+        }
+
+        static String num(double v, int block, int dec) {
+            if (dec == 0) return String.valueOf(block);
+            return String.format(java.util.Locale.ROOT, dec == 1 ? "%.1f" : "%.2f", v);
         }
 
         static String facing(String d) {
@@ -583,7 +618,8 @@ public final class Widgets {
         SpeedW() { super("speed"); }
         public int category() { return CAT_PLAYER; }
         public String description() { return T.t("Prędkość ruchu", "Movement speed"); }
-        public List<Opt> options() { return Arrays.asList(choice("unit", "Jednostka", "Unit", 0, new String[] { "m/s", "km/h" }, new String[] { "m/s", "km/h" }), bool("bar", "Pasek", "Bar", true)); }
+        public List<Opt> options() { return Arrays.asList(choice("unit", "Jednostka", "Unit", 0, new String[] { "m/s", "km/h" }, new String[] { "m/s", "km/h" }), bool("bar", "Pasek", "Bar", true),
+                bool("label", "Nagłówek PRĘDKOŚĆ", "SPEED header", true), bool("horiz", "Tylko w poziomie", "Horizontal only", false)); }
         public String name() { return T.t("Prędkość", "Speed"); }
 
         void sample() {
@@ -593,21 +629,22 @@ public final class Widgets {
             if (now - lastTick < 50) return;
             float dt = (now - lastTick) / 1000f;
             if (has && dt < 1) {
-                double dx = p.getX() - lx, dz = p.getZ() - lz, dy = p.getY() - ly;
+                double dx = p.getX() - lx, dz = p.getZ() - lz, dy = flag("horiz", false) ? 0 : p.getY() - ly;
                 float v = (float) (Math.sqrt(dx * dx + dz * dz + dy * dy) / dt);
                 speed = Anim.approach(speed, v, 6f, dt);
             }
             lx = p.getX(); ly = p.getY(); lz = p.getZ(); has = true; lastTick = now;
         }
 
-        public int[] size(Gfx g, boolean preview) { return new int[] { 80, 26 }; }
+        public int[] size(Gfx g, boolean preview) { return new int[] { 80, flag("label", true) ? 26 : 18 }; }
 
         public void render(Gfx g, int w, int h, boolean preview) {
             sample();
             card(g, w, h);
             float v = preview && !has ? 5.6f : speed;
-            g.small(T.t("PRĘDKOŚĆ", "SPEED"), 8, 5, DIM);
-            g.text(opt("unit", 0) == 1 ? String.format("%.1f km/h", v * 3.6f) : String.format("%.1f m/s", v), 8, 13, TEXT);
+            boolean head = flag("label", true);
+            if (head) g.small(T.t("PRĘDKOŚĆ", "SPEED"), 8, 5, DIM);
+            g.text(opt("unit", 0) == 1 ? String.format("%.1f km/h", v * 3.6f) : String.format("%.1f m/s", v), 8, head ? 13 : 4, TEXT);
             if (flag("bar", true)) bar(g, 8, h - 3, w - 16, Math.min(1, v / 20f), accent());
         }
     }
@@ -617,7 +654,7 @@ public final class Widgets {
         FpsW() { super("fps"); }
         public String name() { return "FPS"; }
         public String description() { return T.t("Klatki na sekundę", "Frames per second"); }
-        public List<Opt> options() { return Arrays.asList(bool("dot", "Kolorowa kropka", "Color dot", true), bool("label", "Napis FPS", "FPS label", true)); }
+        public List<Opt> options() { return Arrays.asList(bool("dot", "Kolorowa kropka", "Color dot", true), bool("label", "Napis FPS", "FPS label", true), bool("color", "Kolorowa liczba", "Colored number", false)); }
 
         String label() { return br(JustHud.fps() + (flag("label", true) ? " FPS" : "")); }
 
@@ -629,7 +666,7 @@ public final class Widgets {
             int c = fps >= 60 ? GOOD : fps >= 30 ? WARN : BAD;
             boolean dot = flag("dot", true);
             if (dot) g.round(7, 5, 5, 5, 2, c);
-            g.text(label(), dot ? 15 : 6, 4, TEXT);
+            g.text(label(), dot ? 15 : 6, 4, flag("color", false) ? c : TEXT);
         }
     }
 
@@ -637,7 +674,7 @@ public final class Widgets {
     static final class ClockW extends Widget {
         ClockW() { super("clock"); }
         public String description() { return T.t("Godzina i dzień w grze", "Time and game day"); }
-        public List<Opt> options() { return Arrays.asList(bool("h12", "Format 12-godzinny", "12-hour format", false), bool("sec", "Sekundy", "Seconds", false)); }
+        public List<Opt> options() { return Arrays.asList(bool("h12", "Format 12-godzinny", "12-hour format", false), bool("sec", "Sekundy", "Seconds", false), bool("date", "Data", "Date", false)); }
         public String name() { return T.t("Zegar i dzień", "Clock & day"); }
         public int styles() { return 2; }
         public String styleName(int s) { return s == 0 ? T.t("godzina + dzień w grze", "time + game day") : T.t("tylko godzina", "time only"); }
@@ -657,10 +694,21 @@ public final class Widgets {
             return String.format("%s %d · %02d:%02d", T.t("Dzień", "Day"), day, tod / 1000, (tod % 1000) * 60 / 1000);
         }
 
+        List<String> sub() {
+            List<String> l = new ArrayList<>();
+            if (cfg().style == 0) l.add(game());
+            if (flag("date", false)) {
+                java.util.Locale loc = java.util.Locale.forLanguageTag(T.t("pl-PL", "en-GB"));
+                l.add(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d.MM.yyyy", loc)));
+            }
+            return l;
+        }
+
         public int[] size(Gfx g, boolean preview) {
             int w = Math.round(g.width(real()) * 1.5f);
-            if (cfg().style == 0) w = Math.max(w, g.smallWidth(game()));
-            return new int[] { w + 16, cfg().style == 0 ? 26 : 19 };
+            List<String> sub = sub();
+            for (String s : sub) w = Math.max(w, g.smallWidth(s));
+            return new int[] { w + 16, 19 + sub.size() * 7 };
         }
 
         public void render(Gfx g, int w, int h, boolean preview) {
@@ -670,10 +718,8 @@ public final class Widgets {
             g.push((w - rw) / 2f, 4, 1.5f);
             g.text(r, 0, 0, TEXT);
             g.pop();
-            if (cfg().style == 0) {
-                String gm = game();
-                g.small(gm, (w - g.smallWidth(gm)) / 2f, 18, DIM);
-            }
+            List<String> sub = sub();
+            for (int i = 0; i < sub.size(); i++) g.small(sub.get(i), (w - g.smallWidth(sub.get(i))) / 2f, 18 + i * 7, DIM);
         }
     }
 
@@ -682,6 +728,10 @@ public final class Widgets {
         CompassW() { super("compass"); }
         public String description() { return T.t("Pasek kierunków", "Direction strip"); }
         public String name() { return T.t("Kompas", "Compass"); }
+        public List<Opt> options() {
+            return Arrays.asList(bool("north", "Czerwona północ", "Red north", true), bool("ticks", "Kreski co 15°", "15° ticks", true),
+                    choice("width", "Szerokość", "Width", 1, new String[] { "wąski", "średni", "szeroki" }, new String[] { "narrow", "medium", "wide" }));
+        }
         public int styles() { return 3; }
         public String styleName(int s) { return s == 0 ? T.t("pasek", "strip") : s == 1 ? T.t("pasek ze stopniami", "strip with degrees") : T.t("tekst", "text"); }
 
@@ -700,7 +750,7 @@ public final class Widgets {
         public int[] size(Gfx g, boolean preview) {
             int style = cfg().style;
             if (style == 2) return new int[] { g.width(T.t("Pn-Wsch", "NE") + " 360°") + 16, 15 };
-            return new int[] { 150, style == 1 ? 26 : 18 };
+            return new int[] { new int[] { 110, 150, 200 }[Math.floorMod(opt("width", 1), 3)], style == 1 ? 26 : 18 };
         }
 
         public void render(Gfx g, int w, int h, boolean preview) {
@@ -726,9 +776,9 @@ public final class Widgets {
                 g.alpha = oa * Math.max(0.15f, fade);
                 if (d % 45 == 0) {
                     String l = lab[d / 45];
-                    int c = d == 0 ? BAD : d % 90 == 0 ? TEXT : DIM;
+                    int c = d == 0 && flag("north", true) ? BAD : d % 90 == 0 ? TEXT : DIM;
                     g.text(l, x - g.width(l) / 2, 4, c);
-                } else g.fill(x, 6, x + 1, 10, DIM);
+                } else if (flag("ticks", true)) g.fill(x, 6, x + 1, 10, DIM);
                 g.alpha = oa;
             }
             g.fill(cx, 1, cx + 1, 3, accent());
@@ -745,7 +795,7 @@ public final class Widgets {
         PingW() { super("ping"); }
         public String name() { return "Ping"; }
         public String description() { return T.t("Opóźnienie do serwera", "Server latency"); }
-        public List<Opt> options() { return Arrays.asList(bool("bars", "Kreski sygnału", "Signal bars", true)); }
+        public List<Opt> options() { return Arrays.asList(bool("bars", "Kreski sygnału", "Signal bars", true), bool("color", "Kolorowa liczba", "Colored number", false)); }
 
         static int ping() {
             Minecraft mc = Minecraft.getInstance();
@@ -775,7 +825,7 @@ public final class Widgets {
             int bars = p < 0 ? 0 : p < 80 ? 3 : p < 180 ? 2 : 1;
             boolean sb = flag("bars", true);
             if (sb) for (int i = 0; i < 3; i++) g.fill(6 + i * 2, 10 - (i + 1) * 2, 7 + i * 2, 10, i < bars ? c : TRACK);
-            g.text(label(preview), sb ? 15 : 6, 4, TEXT);
+            g.text(label(preview), sb ? 15 : 6, 4, flag("color", false) ? c : TEXT);
         }
     }
 
@@ -910,22 +960,26 @@ public final class Widgets {
         SessionW() { super("session"); }
         public String name() { return T.t("Czas gry", "Session time"); }
         public String description() { return T.t("Jak długo grasz w tym świecie", "Time in this world"); }
+        public List<Opt> options() { return Arrays.asList(bool("sec", "Sekundy", "Seconds", true), bool("icon", "Ikona", "Icon", true)); }
 
-        static String text() {
+        String text() {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null) start = 0;
             else if (start == 0) start = Anim.now();
             long s = start == 0 ? 754 : (Anim.now() - start) / 1000;
-            return String.format("%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+            return flag("sec", true) ? String.format("%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60) : String.format("%d h %02d min", s / 3600, (s / 60) % 60);
         }
 
-        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(br(text())) + 22, 15 }; }
+        public int[] size(Gfx g, boolean preview) { return new int[] { g.width(br(text())) + (flag("icon", true) ? 22 : 12), 15 }; }
 
         public void render(Gfx g, int w, int h, boolean preview) {
             card(g, w, h, 6);
-            g.ring(10, 7, 3, 1, DIM);
-            g.fill(10, 5, 11, 8, DIM);
-            g.text(br(text()), 16, 4, TEXT);
+            boolean icon = flag("icon", true);
+            if (icon) {
+                g.ring(10, 7, 3, 1, DIM);
+                g.fill(10, 5, 11, 8, DIM);
+            }
+            g.text(br(text()), icon ? 16 : 6, 4, TEXT);
         }
     }
 
@@ -934,7 +988,7 @@ public final class Widgets {
         ServerW() { super("server"); }
         public String name() { return T.t("Serwer", "Server"); }
         public String description() { return T.t("Adres serwera, na którym grasz", "Address of the server"); }
-        public List<Opt> options() { return Arrays.asList(bool("sp", "Pokazuj w grze jednoosobowej", "Show in singleplayer", true), choice("what", "Pokazuj", "Show", 0, new String[] { "adres", "nazwę" }, new String[] { "address", "name" })); }
+        public List<Opt> options() { return Arrays.asList(bool("sp", "Pokazuj w grze jednoosobowej", "Show in singleplayer", true), choice("what", "Pokazuj", "Show", 0, new String[] { "adres", "nazwę" }, new String[] { "address", "name" }), bool("icon", "Ikona", "Icon", true)); }
 
         String text(boolean preview) {
             Minecraft mc = Minecraft.getInstance();
@@ -945,15 +999,16 @@ public final class Widgets {
 
         public int[] size(Gfx g, boolean preview) {
             String t = text(preview);
-            return t == null ? null : new int[] { g.width(br(t)) + 22, 15 };
+            return t == null ? null : new int[] { g.width(br(t)) + (flag("icon", true) ? 22 : 12), 15 };
         }
 
         public void render(Gfx g, int w, int h, boolean preview) {
             String t = text(preview);
             if (t == null) return;
             card(g, w, h, 6);
-            g.fill(6, 4, 13, 6, accent()); g.fill(6, 7, 13, 9, accent()); g.fill(6, 10, 13, 12, DIM);
-            g.text(br(t), 16, 4, TEXT);
+            boolean icon = flag("icon", true);
+            if (icon) { g.fill(6, 4, 13, 6, accent()); g.fill(6, 7, 13, 9, accent()); g.fill(6, 10, 13, 12, DIM); }
+            g.text(br(t), icon ? 16 : 6, 4, TEXT);
         }
     }
 
@@ -962,7 +1017,7 @@ public final class Widgets {
         MemoryW() { super("memory"); }
         public String name() { return T.t("Pamięć RAM", "Memory"); }
         public String description() { return T.t("Ile pamięci zużywa gra", "Game memory usage"); }
-        public List<Opt> options() { return Arrays.asList(bool("bar", "Pasek", "Bar", true), bool("gb", "Pokaż GB", "Show GB", true)); }
+        public List<Opt> options() { return Arrays.asList(bool("bar", "Pasek", "Bar", true), bool("gb", "Pokaż GB", "Show GB", true), bool("label", "Napis RAM", "RAM label", true)); }
 
         static long[] mem() {
             Runtime r = Runtime.getRuntime();
@@ -972,7 +1027,7 @@ public final class Widgets {
         String text() {
             long[] m = mem();
             int pct = (int) (m[0] * 100 / Math.max(1, m[1]));
-            String s = "RAM " + pct + "%";
+            String s = (flag("label", true) ? "RAM " : "") + pct + "%";
             if (flag("gb", true)) s += String.format(" · %.1f/%.1f GB", m[0] / 1073741824.0, m[1] / 1073741824.0);
             return br(s);
         }
@@ -994,20 +1049,21 @@ public final class Widgets {
         public String name() { return T.t("Głód i nasycenie", "Hunger & saturation"); }
         public int category() { return CAT_PLAYER; }
         public String description() { return T.t("Ukryte nasycenie jako liczba", "Hidden saturation as a number"); }
-        public List<Opt> options() { return Arrays.asList(bool("bar", "Pasek nasycenia", "Saturation bar", true)); }
+        public List<Opt> options() { return Arrays.asList(bool("bar", "Pasek nasycenia", "Saturation bar", true), bool("sat", "Liczba nasycenia", "Saturation number", true), bool("icon", "Ikona", "Icon", true)); }
 
-        public int[] size(Gfx g, boolean preview) { return new int[] { 6 + 16 + 4 + g.width("20 · 20.0") + 8, 22 }; }
+        public int[] size(Gfx g, boolean preview) { return new int[] { (flag("icon", true) ? 26 : 6) + g.width(flag("sat", true) ? "20 · 20.0" : "20") + 8, 22 }; }
 
         public void render(Gfx g, int w, int h, boolean preview) {
             card(g, w, h);
             LocalPlayer p = Minecraft.getInstance().player;
             int food = p == null ? 18 : p.getFoodData().getFoodLevel();
             float sat = p == null ? 5.2f : p.getFoodData().getSaturationLevel();
-            ItemStack icon = stack(Items.COOKED_BEEF);
+            boolean ic = flag("icon", true);
+            ItemStack icon = ic ? stack(Items.COOKED_BEEF) : null;
             if (icon != null) g.item(icon, 5, 3);
-            int tx = 6 + 16 + 4;
+            int tx = ic ? 6 + 16 + 4 : 6;
             g.text(String.valueOf(food), tx, 4, food <= 6 ? BAD : TEXT);
-            g.text(String.format("· %.1f", sat), tx + g.width(String.valueOf(food)) + 3, 4, DIM);
+            if (flag("sat", true)) g.text(String.format("· %.1f", sat), tx + g.width(String.valueOf(food)) + 3, 4, DIM);
             if (flag("bar", true)) bar(g, tx, 15, w - tx - 7, sat / 20f, WARN);
         }
     }

@@ -12,6 +12,10 @@ public final class Gfx {
     public float alpha = 1f;
     /** cień tekstu (zależy od ustawienia i motywu) */
     public boolean shadow;
+    /** tekst wielkimi literami (opcja widżetu) */
+    public boolean upper;
+    /** tęczowy tekst (opcja widżetu) – dotyczy tekstu w głównym kolorze widżetu */
+    public boolean chroma;
 
     public Gfx(GuiGraphics g) {
         this.g = g;
@@ -83,7 +87,7 @@ public final class Gfx {
         pop();
     }
 
-    public int smallWidth(String s) { return Math.round(font.width(s) * 0.75f); }
+    public int smallWidth(String s) { return Math.round(font.width(up(s)) * 0.75f); }
 
     public void outline(int x, int y, int w, int h, int argb) {
         fill(x, y, x + w, y + 1, argb);
@@ -92,22 +96,44 @@ public final class Gfx {
         fill(x + w - 1, y + 1, x + w, y + h - 1, argb);
     }
 
+    private String up(String s) { return upper && s != null ? s.toUpperCase(java.util.Locale.ROOT) : s; }
+
     public int text(String s, int x, int y, int argb) {
+        s = up(s);
         int c = a(argb);
         if (((c >>> 24) & 0xFF) < 8) return x + font.width(s);
+        if (chroma && (argb & 0xFFFFFF) == (Widgets.TEXT & 0xFFFFFF)) {
+            // tęcza przesuwa się po literach (jak chroma w Lunar)
+            float t = (Anim.now() % 3000L) / 3000f;
+            int cx = x;
+            for (int i = 0; i < s.length(); ) {
+                int cp = s.codePointAt(i);
+                String ch = new String(Character.toChars(cp));
+                int col = (c & 0xFF000000) | Anim.hue(t - cx / 160f, 0.6f);
+                draw(ch, cx, y, col);
+                cx += font.width(ch);
+                i += Character.charCount(cp);
+            }
+            return cx;
+        }
+        draw(s, x, y, c);
+        return x + font.width(s);
+    }
+
+    private void draw(String s, int x, int y, int c) {
         //#if MC >= 26.3
         g.text(font, s, x, y, c, shadow);
         //#else
         g.drawString(font, s, x, y, c, shadow);
         //#endif
-        return x + font.width(s);
     }
 
-    public int width(String s) { return font.width(s); }
+    public int width(String s) { return font.width(up(s)); }
 
     /** Tekst przycięty do szerokości (z „…”). */
     public String fit(String s, int max) {
         if (s == null) return "";
+        s = up(s);
         if (font.width(s) <= max) return s;
         String dots = "…";
         int w = max - font.width(dots);

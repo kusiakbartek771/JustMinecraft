@@ -42,6 +42,16 @@ public class Config {
         public int shadow = -1;
         /** tekst w nawiasach [ ] jak w Lunar */
         public boolean brackets;
+        /** krycie całego widżetu 0.1..1 */
+        public float opacity = 1f;
+        /** kolor akcentu tylko dla tego widżetu (0 = globalny) */
+        public int accent;
+        /** tęczowy tekst (chroma jak w Lunar) */
+        public boolean chroma;
+        /** tekst wielkimi literami */
+        public boolean upper;
+        /** cień pod kartą */
+        public boolean cardShadow;
         /** opcje własne widżetu (np. format 12h, sekundy, pasek) */
         public Map<String, Integer> opts = new LinkedHashMap<>();
 
@@ -87,6 +97,20 @@ public class Config {
     public int chEntityColor = 0xFFFF3D5E;
     /** wskaźnik ładowania ataku pod celownikiem */
     public boolean chCooldown = true;
+    /** krycie celownika 0..1 */
+    public float chOpacity = 1f;
+    /** kropka na środku przy każdym kształcie */
+    public boolean chDot = false;
+    public int chDotSize = 1;
+    /** grubość obrysu (w połówkach piksela GUI) i jego kolor (0 = półprzezroczysta czerń) */
+    public int chOutlineThick = 2;
+    public int chOutlineColor = 0;
+    /** tęczowy celownik */
+    public boolean chChroma = false;
+    /** rozszerza się przy ruchu */
+    public boolean chDynamic = false;
+    /** widoczny także w trzeciej osobie */
+    public boolean chThirdPerson = false;
     public int editorKey = com.mojang.blaze3d.platform.InputConstants.KEY_J;
     public int playPauseKey = -1;
     public int nextKey = -1;

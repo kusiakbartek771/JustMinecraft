@@ -106,7 +106,7 @@ public class EditorScreen extends Screen {
         // podgląd celownika na środku ekranu
         if (c.crosshair || tab == 2) {
             Widgets.reset(g);
-            Crosshair.draw(g, width / 2, height / 2, c, c.chColor);
+            Crosshair.drawScreenCenter(g, c, c.chColor, 0, 1f);
         }
 
         // widżety
@@ -338,15 +338,16 @@ public class EditorScreen extends Screen {
             g.gradient(6, cy + bh / 2, PW - 6, cy + bh - 1, 0x00000000, 0x553A2A1A);
             g.fill(6, cy + bh - 12, PW - 6, cy + bh - 1, 0xFF4E7A3A);
             g.push(PW / 2f, cy + bh / 2f, 2f);
-            Crosshair.draw(g, 0, 0, c, c.chColor);
+            Crosshair.preview(g, 0, 0, c, c.chColor);
             g.pop();
             if (c.chEntity) {
                 g.push(PW - 26, cy + bh / 2f, 1f);
-                Crosshair.draw(g, 0, 0, c, c.chEntityColor);
+                Crosshair.preview(g, 0, 0, c, c.chEntityColor);
                 g.pop();
             }
         }
         cy += bh + 4;
+        row("⚙ " + T.t("Wszystkie opcje celownika ›", "All crosshair options ›"), c.accent, b -> { JustHud.save(); JustHud.setScreen(net.minecraft.client.Minecraft.getInstance(), new ModsScreen(this, Crosshair.ID)); });
         row(T.t("Kształt: ", "Shape: ") + Crosshair.styleName(c.chStyle), pText, b -> { c.chStyle = cycle(c.chStyle, Crosshair.STYLES, b); JustHud.save(); });
         row(T.t("Długość: ", "Length: ") + c.chSize + "   " + T.t("(LPM +, PPM −)", "(LMB +, RMB −)"), pText, b -> { c.chSize = clamp(c.chSize + (b == 1 ? -1 : 1), 1, 14); JustHud.save(); });
         row(T.t("Przerwa: ", "Gap: ") + c.chGap, pText, b -> { c.chGap = clamp(c.chGap + (b == 1 ? -1 : 1), 0, 10); JustHud.save(); });

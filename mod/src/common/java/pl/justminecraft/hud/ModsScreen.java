@@ -135,7 +135,7 @@ public class ModsScreen extends Screen {
         g.gradient(px + 11, py + 12, px + 24, py + 21, 0x00000000, 0x90F0509F);
         g.text("J", px + 15, py + 11, 0xFFFFFFFF);
         g.text("JustHUD", px + 30, py + 8, pText);
-        g.small(sel == null ? T.t("Widżety", "Widgets") : T.t("Opcje widżetu", "Widget options"), px + 30, py + 18, pDim);
+        g.small(sel == null ? T.t("Widżety", "Widgets") : Crosshair.ID.equals(sel) ? T.t("Opcje celownika", "Crosshair options") : T.t("Opcje widżetu", "Widget options"), px + 30, py + 18, pDim);
         // pole wyszukiwania
         boolean grid = sel == null;
         search.visible = grid;
@@ -158,6 +158,7 @@ public class ModsScreen extends Screen {
         g.layer();
         g.g.enableScissor(cx, cy, cx + cw, cy + ch);
         if (grid) grid(g, c, cx, cy, cw, ch, mouseX, mouseY);
+        else if (Crosshair.ID.equals(sel)) crosshairOptions(g, c, cx, cy, cw, ch, mouseX, mouseY);
         else options(g, c, Widgets.byId(sel), cx, cy, cw, ch, mouseX, mouseY);
         g.g.disableScissor();
         // pasek przewijania
@@ -189,6 +190,7 @@ public class ModsScreen extends Screen {
             String name = id == -1 ? T.t("Wszystkie", "All") : id == -2 ? T.t("Włączone", "Enabled") : Widgets.categoryName(id);
             int n = 0;
             for (Widgets.Widget wd : Widgets.ALL) if (id == -1 || (id == -2 ? wd.cfg().on : wd.category() == id)) n++;
+            if (id == -1 || (id == -2 ? c.crosshair : id == Widgets.CAT_PVP)) n++;
             boolean on = cat == id && sel == null;
             if (on) g.round(x, y, w, 15, 4, c.accent);
             else hot(g, x, y, w, 15, mx, my);
@@ -212,17 +214,21 @@ public class ModsScreen extends Screen {
         by -= 18;
         int onCount = 0;
         for (Widgets.Widget wd : Widgets.ALL) if (wd.cfg().on) onCount++;
-        g.small(onCount + "/" + Widgets.ALL.size() + T.t(" włączonych", " enabled"), x + 2, by + 6, pDim);
+        if (c.crosshair) onCount++;
+        g.small(onCount + "/" + (Widgets.ALL.size() + 1) + T.t(" włączonych", " enabled"), x + 2, by + 6, pDim);
     }
 
     // ---------- siatka kart ----------
     private void grid(Gfx g, Config c, int x0, int y0, int w, int h, int mx, int my) {
-        List<Widgets.Widget> list = new ArrayList<>();
+        List<Object> list = new ArrayList<>();
         String q = query.trim().toLowerCase();
+        // celownik jako pierwszy wpis (kategoria PvP)
+        if ((cat == -1 || (cat == -2 && c.crosshair) || cat == Widgets.CAT_PVP)
+                && (q.isEmpty() || matches(q, Crosshair.name(), Crosshair.description(), "celownik crosshair kursor cursor", null))) list.add(Crosshair.ID);
         for (Widgets.Widget wd : Widgets.ALL) {
             if (cat == -2 && !wd.cfg().on) continue;
             if (cat >= 0 && wd.category() != cat) continue;
-            if (!q.isEmpty() && !wd.name().toLowerCase().contains(q) && !wd.description().toLowerCase().contains(q) && !wd.id.contains(q)) continue;
+            if (!q.isEmpty() && !matches(q, wd.name(), wd.description(), wd.id + " " + Widgets.categoryName(wd.category()), wd)) continue;
             list.add(wd);
         }
         int gap = 6, min = 96;
@@ -236,11 +242,111 @@ public class ModsScreen extends Screen {
             g.text(s, x0 + (w - g.width(s)) / 2, y0 + 30, pDim);
         }
         for (int i = 0; i < list.size(); i++) {
-            Widgets.Widget wd = list.get(i);
+            Object e = list.get(i);
             int x = x0 + (i % cols) * (cardW + gap), y = y0 + (i / cols) * (cardH + gap) - sy;
             if (y + cardH < y0 || y > y0 + h) continue;
-            card(g, c, wd, x, y, cardW, cardH, mx, my, y0, h);
+            if (e instanceof Widgets.Widget) card(g, c, (Widgets.Widget) e, x, y, cardW, cardH, mx, my, y0, h);
+            else crosshairCard(g, c, x, y, cardW, cardH, mx, my, y0, h);
         }
+    }
+
+    /** Wyszukiwanie: nazwa, opis, słowa kluczowe i nazwy opcji widżetu (np. „perły” znajdzie liczniki). */
+    private static boolean matches(String q, String name, String desc, String keys, Widgets.Widget w) {
+        StringBuilder b = new StringBuilder();
+        b.append(name).append(' ').append(desc).append(' ').append(keys);
+        if (w != null) {
+            for (Widgets.Opt o : w.options()) b.append(' ').append(o.pl).append(' ').append(o.en);
+            for (int i = 0; i < w.styles(); i++) b.append(' ').append(w.styleName(i));
+        }
+        String hay = b.toString().toLowerCase();
+        for (String part : q.split("\\s+")) if (!part.isEmpty() && !hay.contains(part)) return false;
+        return true;
+    }
+
+    private void crosshairCard(Gfx g, Config c, int x, int y, int w, int h, int mx, int my, int vy, int vh) {
+        boolean hover = mx >= x && mx < x + w && my >= y && my < y + h && my >= vy && my < vy + vh;
+        g.round(x, y, w, h, 5, pCard);
+        g.roundBorder(x, y, w, h, 5, hover ? c.accent : pBorder);
+        int pvH = 46;
+        g.round(x + 4, y + 4, w - 8, pvH, 3, 0xFF5A7FA8);
+        g.fill(x + 4, y + 4 + pvH - 12, x + w - 4, y + 4 + pvH - 1, 0xFF4E7A3A);
+        g.push(x + w / 2f, y + 4 + pvH / 2f, 2f);
+        Crosshair.preview(g, 0, 0, c, c.chColor);
+        g.pop();
+        g.shadow = false;
+        g.text(g.fit(Crosshair.name(), w - 22), x + 6, y + pvH + 8, pText);
+        g.small(g.fit(Crosshair.description(), Math.round((w - 10) / 0.75f)), x + 6, y + pvH + 19, pDim);
+        int gx = x + w - 17, gy = y + pvH + 5;
+        boolean gh = mx >= gx && mx < gx + 14 && my >= gy && my < gy + 14;
+        if (gh) g.round(gx, gy, 14, 14, 3, pHover);
+        g.text("⚙", gx + 3, gy + 3, gh ? c.accent : pDim);
+        addRow(gx, gy, 14, 14, vy, vh, b -> { sel = Crosshair.ID; scrollTarget = 0; scroll = 0; });
+        int by = y + h - 16;
+        int col = c.crosshair ? 0xFF22C55E : 0xFFEF4444;
+        boolean bh = mx >= x + 4 && mx < x + w - 4 && my >= by && my < by + 12;
+        g.round(x + 4, by, w - 8, 12, 3, bh ? Anim.lerpColor(col, 0xFFFFFFFF, 0.15f) : col);
+        String t = c.crosshair ? T.t("WŁĄCZONY", "ENABLED") : T.t("WYŁĄCZONY", "DISABLED");
+        g.small(t, x + (w - g.smallWidth(t)) / 2f, by + 3.5f, 0xFFFFFFFF);
+        addRow(x + 4, by, w - 8, 12, vy, vh, b -> { c.crosshair = !c.crosshair; JustHud.save(); });
+        addRow(x, y, w, pvH + 4, vy, vh, b -> { sel = Crosshair.ID; scrollTarget = 0; scroll = 0; });
+    }
+
+    // ---------- strona opcji celownika ----------
+    private void crosshairOptions(Gfx g, Config c, int x0, int y0, int cw, int ch, int mx, int my) {
+        og = g; omx = mx; omy = my; vy0 = y0; vh0 = ch;
+        int lw = Math.min(150, cw * 2 / 5);
+        int sy = Math.round(scroll);
+        // podgląd: niebo, trawa, celownik ×3 i mniejszy w kolorze „na stworzeniu”
+        g.round(x0, y0, lw, 70, 5, 0xFF5A7FA8);
+        g.gradient(x0, y0 + 35, x0 + lw, y0 + 69, 0x00000000, 0x553A2A1A);
+        g.fill(x0, y0 + 56, x0 + lw, y0 + 69, 0xFF4E7A3A);
+        g.push(x0 + lw / 2f, y0 + 35, 3f);
+        Crosshair.preview(g, 0, 0, c, c.chColor);
+        g.pop();
+        if (c.chEntity) {
+            g.push(x0 + lw - 18, y0 + 14, 1f);
+            Crosshair.preview(g, 0, 0, c, c.chEntityColor);
+            g.pop();
+        }
+        g.shadow = false;
+        g.text(g.fit(Crosshair.name(), lw), x0, y0 + 76, pText);
+        g.small(g.fit(T.t("Zastępuje zwykły celownik", "Replaces the vanilla crosshair"), Math.round(lw / 0.75f)), x0, y0 + 87, pDim);
+        int by = y0 + 100;
+        button(g, x0, by, lw, "‹ " + T.t("Wszystkie widżety", "All widgets"), pText, b -> { sel = null; scrollTarget = 0; scroll = 0; });
+        button(g, x0, by + 17, lw, T.t("Przywróć domyślne", "Reset to defaults"), 0xFFFF3D5E, b -> { Crosshair.reset(c); JustHud.save(); });
+
+        ox = x0 + lw + 10;
+        ow = cw - lw - 14;
+        oy = y0 - sy;
+        int start = oy;
+        section(T.t("OGÓLNE", "GENERAL"));
+        toggle(T.t("Włączony", "Enabled"), c.crosshair, v -> c.crosshair = v);
+        cycler(T.t("Kształt", "Shape"), Crosshair.styleName(c.chStyle), b -> c.chStyle = cyc(c.chStyle, Crosshair.STYLES, b));
+        slider(T.t("Długość", "Length"), String.valueOf(c.chSize), c.chSize, 1, 14, 1, v -> c.chSize = Math.round(v));
+        slider(T.t("Przerwa", "Gap"), String.valueOf(c.chGap), c.chGap, 0, 10, 1, v -> c.chGap = Math.round(v));
+        slider(T.t("Grubość", "Thickness"), String.valueOf(c.chThick), c.chThick, 1, 4, 1, v -> c.chThick = Math.round(v));
+        slider(T.t("Krycie", "Opacity"), Math.round(c.chOpacity * 100) + "%", c.chOpacity, 0.1f, 1f, 0.05f, v -> c.chOpacity = v);
+
+        section(T.t("KOLOR", "COLOR"));
+        colors(T.t("Kolor", "Color"), Config.COLORS, c.chColor, v -> c.chColor = v, false);
+        toggle(T.t("Tęczowy (chroma)", "Rainbow (chroma)"), c.chChroma, v -> c.chChroma = v);
+        toggle(T.t("Obrys", "Outline"), c.chOutline, v -> c.chOutline = v);
+        if (c.chOutline) {
+            slider(T.t("Grubość obrysu", "Outline thickness"), String.valueOf(c.chOutlineThick), c.chOutlineThick, 1, 4, 1, v -> c.chOutlineThick = Math.round(v));
+            colors(T.t("Kolor obrysu", "Outline color"), Config.COLORS, c.chOutlineColor, v -> c.chOutlineColor = v, true);
+        }
+        toggle(T.t("Kropka na środku", "Center dot"), c.chDot, v -> c.chDot = v);
+        if (c.chDot || c.chStyle == 1 || c.chStyle == 2 || c.chStyle == 4)
+            slider(T.t("Wielkość kropki", "Dot size"), String.valueOf(c.chDotSize), c.chDotSize, 1, 4, 1, v -> c.chDotSize = Math.round(v));
+
+        section(T.t("ZACHOWANIE", "BEHAVIOR"));
+        toggle(T.t("Inny kolor na stworzeniu", "Different color on mobs"), c.chEntity, v -> c.chEntity = v);
+        if (c.chEntity) colors(T.t("Kolor na stworzeniu", "Color on mobs"), Config.COLORS, c.chEntityColor, v -> c.chEntityColor = v, false);
+        toggle(T.t("Wskaźnik ładowania ataku", "Attack cooldown bar"), c.chCooldown, v -> c.chCooldown = v);
+        toggle(T.t("Rozszerza się przy ruchu", "Spreads when moving"), c.chDynamic, v -> c.chDynamic = v);
+        toggle(T.t("Także w trzeciej osobie", "Also in third person"), c.chThirdPerson, v -> c.chThirdPerson = v);
+        contentH = oy - start + 4;
+        clampScroll();
     }
 
     private void card(Gfx g, Config c, Widgets.Widget wd, int x, int y, int w, int h, int mx, int my, int vy, int vh) {
@@ -312,6 +418,7 @@ public class ModsScreen extends Screen {
             if (d != null) { wc.anchor = d.anchor; wc.x = d.x; wc.y = d.y; }
             wc.scale = 1f; wc.style = 0; wc.theme = ""; wc.textColor = 0; wc.background = -1f; wc.bgColor = 0; wc.border = -1; wc.borderColor = 0;
             wc.radius = -1; wc.shadow = -1; wc.brackets = false; wc.opts.clear();
+            wc.opacity = 1f; wc.accent = 0; wc.chroma = false; wc.upper = false; wc.cardShadow = false;
             JustHud.save();
         });
 
@@ -347,6 +454,11 @@ public class ModsScreen extends Screen {
         colors(T.t("Kolor tekstu", "Text color"), Config.COLORS, wc.textColor, v -> wc.textColor = v);
         cycler(T.t("Cień tekstu", "Text shadow"), wc.shadow < 0 ? T.t("globalny", "global") : wc.shadow == 0 ? T.t("nie", "off") : T.t("tak", "on"), b -> wc.shadow = cyc(wc.shadow + 1, 3, b) - 1);
         toggle(T.t("Nawiasy [ ]", "Brackets [ ]"), wc.brackets, v -> wc.brackets = v);
+        slider(T.t("Krycie widżetu", "Widget opacity"), Math.round(wc.opacity * 100) + "%", wc.opacity, 0.1f, 1f, 0.05f, v -> wc.opacity = v);
+        colors(T.t("Kolor akcentu", "Accent color"), Config.ACCENTS, wc.accent, v -> wc.accent = v);
+        toggle(T.t("Tęczowy tekst (chroma)", "Rainbow text (chroma)"), wc.chroma, v -> wc.chroma = v);
+        toggle(T.t("Wielkie litery", "Uppercase"), wc.upper, v -> wc.upper = v);
+        toggle(T.t("Cień pod kartą", "Card shadow"), wc.cardShadow, v -> wc.cardShadow = v);
 
         List<Widgets.Opt> own = w.options();
         if (!own.isEmpty()) {
@@ -409,7 +521,7 @@ public class ModsScreen extends Screen {
 
     private void slider(String label, String value, float cur, float min, float max, float step, FloatSet set) {
         line(label, omx, omy);
-        int sw = Math.max(40, ow / 2 - 30), sx = ox + ow - sw - og.width("250%") - 6;
+        int sw = Math.max(40, ow / 2 - 30), sx = ox + ow - sw - og.width("250%") - 10;
         int acc = JustHud.config().accent;
         float p = (cur - min) / (max - min);
         og.round(sx, oy + 6, sw, 3, 1, pChip);
@@ -426,17 +538,21 @@ public class ModsScreen extends Screen {
         oy += 17;
     }
 
-    private void colors(String label, int[] cols, int current, IntSet set) {
+    private void colors(String label, int[] cols, int current, IntSet set) { colors(label, cols, current, set, true); }
+
+    private void colors(String label, int[] cols, int current, IntSet set, boolean withDefault) {
         og.text(og.fit(label, ow), ox, oy + 2, pText);
         oy += 12;
         int x = ox, size = 10, step = 13;
-        // „z motywu”
-        og.panel(x, oy, size, size, pChip);
-        og.fill(x + 2, oy + size - 3, x + size - 2, oy + size - 2, 0xFFFF3D5E);
-        if (current == 0) og.outline(x - 1, oy - 1, size + 2, size + 2, pText);
-        final int fx = x;
-        addRow(fx, oy, size, size, vy0, vh0, b -> { set.set(0); JustHud.save(); });
-        x += step;
+        if (withDefault) {
+            // „z motywu / domyślny”
+            og.panel(x, oy, size, size, pChip);
+            og.fill(x + 2, oy + size - 3, x + size - 2, oy + size - 2, 0xFFFF3D5E);
+            if (current == 0) og.outline(x - 1, oy - 1, size + 2, size + 2, pText);
+            final int fx = x;
+            addRow(fx, oy, size, size, vy0, vh0, b -> { set.set(0); JustHud.save(); });
+            x += step;
+        }
         for (int col : cols) {
             if (x + size > ox + ow) { x = ox; oy += step; }
             final int cc = col, sx = x;

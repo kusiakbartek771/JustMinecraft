@@ -110,6 +110,7 @@ public final class JustHud {
     static int[] drawWidget(Gfx g, Widgets.Widget w, boolean preview) {
         int[] sz;
         try {
+            Widgets.begin(w, g);
             sz = w.size(g, preview);
         } catch (Throwable e) {
             LOG("Błąd widżetu " + w.id + ": " + e);
@@ -136,6 +137,7 @@ public final class JustHud {
     static void drawWidgetAt(Gfx g, Widgets.Widget w, int x, int y, int maxW, int maxH) {
         int[] sz;
         try {
+            Widgets.begin(w, g);
             sz = w.size(g, true);
         } catch (Throwable e) {
             sz = null;
