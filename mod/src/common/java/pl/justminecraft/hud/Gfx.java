@@ -197,6 +197,36 @@ public final class Gfx {
         }
     }
 
+    /**
+     * Okrąg o środku (cx2/2, cy2/2) – środek może wypadać w połowie piksela. ro = promień zewnętrzny, t = grubość.
+     * Każdy wiersz jest symetryczny względem środka (bez zaokrągleń „w jedną stronę”).
+     */
+    public void ring2(int cx2, int cy2, float ro, float t, int argb) {
+        float cy = cy2 / 2f, ri = Math.max(0, ro - t);
+        int y0 = (int) Math.floor(cy - ro), y1 = (int) Math.ceil(cy + ro);
+        for (int y = y0; y < y1; y++) {
+            float yc = y + 0.5f - cy;
+            if (yc * yc >= ro * ro) continue;
+            int xo = half(cx2, (float) Math.sqrt(ro * ro - yc * yc));
+            if (xo <= 0) continue;
+            int L = (cx2 - xo) / 2, R = (cx2 + xo) / 2;
+            if (yc * yc < ri * ri) {
+                int xi = half(cx2, (float) Math.sqrt(ri * ri - yc * yc));
+                int il = (cx2 - xi) / 2, ir = (cx2 + xi) / 2;
+                if (il <= L || ir >= R) { fill(L, y, R, y + 1, argb); continue; }
+                fill(L, y, il, y + 1, argb);
+                fill(ir, y, R, y + 1, argb);
+            } else fill(L, y, R, y + 1, argb);
+        }
+    }
+
+    /** Podwojona połowa szerokości wiersza, zaokrąglona do parzystości cx2 (żeby brzegi były w pełnych pikselach). */
+    private static int half(int cx2, float x) {
+        int p = cx2 & 1;
+        int v = Math.round((2 * x - p) / 2f) * 2 + p;
+        return Math.max(p, v);
+    }
+
     public void push(float x, float y, float scale) {
         //#if MC >= 1.21.6
         g.pose().pushMatrix();

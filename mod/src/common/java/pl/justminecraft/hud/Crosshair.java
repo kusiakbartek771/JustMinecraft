@@ -109,10 +109,10 @@ public final class Crosshair {
             }
             pass(g, cx2, cy2, c, col, 0, u, extraGap);
             if (cooldown < 1f) {
-                int T = Math.max(1, c.chThick) * u;
-                int ox = (cx2 - T) / 2, oy = (cy2 - T) / 2;
-                int bw = Math.max(10, c.chSize * 2 + c.chGap * 2) * u;
-                int bx = ox + T / 2 - bw / 2, by = oy + T + (c.chSize + c.chGap + 4) * u;
+                int ty = fit(Math.max(1, c.chThick) * u, cy2);
+                int oy = Math.floorDiv(cy2 - ty, 2);
+                int bw = fit(Math.max(10, c.chSize * 2 + c.chGap * 2) * u, cx2);
+                int bx = Math.floorDiv(cx2 - bw, 2), by = oy + ty + (c.chSize + c.chGap + 4) * u;
                 g.fill(bx - u, by - u, bx + bw + u, by + 2 * u, 0x90000000);
                 g.fill(bx, by, bx + Math.round(bw * cooldown), by + u, col);
             }
@@ -126,75 +126,90 @@ public final class Crosshair {
         return (base & 0xFF000000) | Anim.hue((Anim.now() % 4000L) / 4000f, 0.65f);
     }
 
+    /**
+     * Rozmiar n dopasowany do parzystości podwojonego środka c2: element o tym rozmiarze da się wtedy postawić
+     * dokładnie na środku (bez pół piksela w którąś stronę). W razie potrzeby powiększa o 1 px.
+     */
+    static int fit(int n, int c2) { return ((c2 - n) & 1) == 0 ? n : n + 1; }
+
     private static void pass(Gfx g, int cx2, int cy2, Config c, int col, int o, int u, int extraGap) {
         int s = Math.max(1, c.chSize) * u;
         int gap = (c.chStyle == 8 ? 0 : Math.max(0, c.chGap) + extraGap) * u;
         int T = Math.max(1, c.chThick) * u;
-        // lewy górny róg środkowego kwadratu T×T – symetrycznie wokół środka
-        int ox = (cx2 - T) / 2, oy = (cy2 - T) / 2;
-        int dot = Math.max(1, c.chDotSize) * u;
+        // grubość osobno w poziomie i w pionie (szerokość i wysokość ekranu mogą mieć inną parzystość)
+        int tx = fit(T, cx2), ty = fit(T, cy2);
+        // lewy górny róg środkowego kwadratu tx×ty – jego środek to dokładnie środek ekranu
+        int ox = Math.floorDiv(cx2 - tx, 2), oy = Math.floorDiv(cy2 - ty, 2);
         switch (c.chStyle) {
             case 0: case 1: case 5: case 8: {
-                if (c.chStyle != 5) rect(g, ox, oy - gap - s, T, s, col, o);   // góra
-                rect(g, ox, oy + T + gap, T, s, col, o);                        // dół
-                rect(g, ox - gap - s, oy, s, T, col, o);                        // lewo
-                rect(g, ox + T + gap, oy, s, T, col, o);                        // prawo
-                if (c.chStyle == 8 && gap == 0) rect(g, ox, oy, T, T, col, o);
+                if (c.chStyle != 5) rect(g, ox, oy - gap - s, tx, s, col, o);   // góra
+                rect(g, ox, oy + ty + gap, tx, s, col, o);                        // dół
+                rect(g, ox - gap - s, oy, s, ty, col, o);                         // lewo
+                rect(g, ox + tx + gap, oy, s, ty, col, o);                        // prawo
+                if (c.chStyle == 8 && gap == 0) rect(g, ox, oy, tx, ty, col, o);
                 break;
             }
             case 2: {
-                int d = Math.max(2 * u, dot);
-                rect(g, ox + (T - d) / 2, oy + (T - d) / 2, d, d, col, o);
+                int d = Math.max(2, Math.max(1, c.chDotSize)) * u;
+                square(g, cx2, cy2, d, col, o);
                 break;
             }
             case 3: case 4: {
-                int r = s + gap;
-                g.ring(ox + T / 2, oy + T / 2, r + o, T + 2 * o, col);
+                // okrąg wokół dokładnego (także ułamkowego) środka – współśrodkowy z kropką
+                g.ring2(cx2, cy2, s + gap + 0.5f + o, T + 2 * o, col);
                 break;
             }
             case 6: {
                 int D = gap + s / 2 + 2 * u, l = Math.max(2 * u, s / 2 + u);
-                int L = ox - D, R = ox + T + D, Tp = oy - D, B = oy + T + D;
-                rect(g, L, Tp, l, T, col, o); rect(g, L, Tp, T, l, col, o);
-                rect(g, R - l, Tp, l, T, col, o); rect(g, R - T, Tp, T, l, col, o);
-                rect(g, L, B - T, l, T, col, o); rect(g, L, B - l, T, l, col, o);
-                rect(g, R - l, B - T, l, T, col, o); rect(g, R - T, B - l, T, l, col, o);
+                int L = ox - D, R = ox + tx + D, Tp = oy - D, B = oy + ty + D;
+                rect(g, L, Tp, l, ty, col, o); rect(g, L, Tp, tx, l, col, o);
+                rect(g, R - l, Tp, l, ty, col, o); rect(g, R - tx, Tp, tx, l, col, o);
+                rect(g, L, B - ty, l, ty, col, o); rect(g, L, B - l, tx, l, col, o);
+                rect(g, R - l, B - ty, l, ty, col, o); rect(g, R - tx, B - l, tx, l, col, o);
                 break;
             }
             case 7: {
                 for (int i = gap + 1; i <= gap + s; i++) {
-                    rect(g, ox + i, oy + i, T, T, col, o);
-                    rect(g, ox - i, oy + i, T, T, col, o);
-                    rect(g, ox + i, oy - i, T, T, col, o);
-                    rect(g, ox - i, oy - i, T, T, col, o);
+                    rect(g, ox + i, oy + i, tx, ty, col, o);
+                    rect(g, ox - i, oy + i, tx, ty, col, o);
+                    rect(g, ox + i, oy - i, tx, ty, col, o);
+                    rect(g, ox - i, oy - i, tx, ty, col, o);
                 }
                 break;
             }
             case 9: {
                 int D = gap + s;
-                rect(g, ox - D, oy - D, 2 * D + T, T, col, o);
-                rect(g, ox - D, oy + D, 2 * D + T, T, col, o);
-                rect(g, ox - D, oy - D, T, 2 * D + T, col, o);
-                rect(g, ox + D, oy - D, T, 2 * D + T, col, o);
+                rect(g, ox - D, oy - D, 2 * D + tx, ty, col, o);
+                rect(g, ox - D, oy + D, 2 * D + tx, ty, col, o);
+                rect(g, ox - D, oy - D, tx, 2 * D + ty, col, o);
+                rect(g, ox + D, oy - D, tx, 2 * D + ty, col, o);
                 break;
             }
             case 10: {
                 for (int i = 0; i <= s; i++) {
-                    rect(g, ox - i, oy + gap + i, T, T, col, o);
-                    rect(g, ox + i, oy + gap + i, T, T, col, o);
+                    rect(g, ox - i, oy + gap + i, tx, ty, col, o);
+                    rect(g, ox + i, oy + gap + i, tx, ty, col, o);
                 }
                 break;
             }
             default: {
-                rect(g, ox - gap - s, oy, s, T, col, o);
-                rect(g, ox + T + gap, oy, s, T, col, o);
+                rect(g, ox - gap - s, oy, s, ty, col, o);
+                rect(g, ox + tx + gap, oy, s, ty, col, o);
                 break;
             }
         }
         // kropka na środku: style „z kropką” albo opcja „Kropka na środku”
         if ((c.chStyle == 1 || c.chStyle == 4 || c.chDot) && c.chStyle != 2) {
-            rect(g, ox + (T - dot) / 2, oy + (T - dot) / 2, dot, dot, col, o);
+            int d = Math.max(1, c.chDotSize) * u;
+            if (c.chStyle == 1) d = Math.max(d, T); // w krzyżu kropka co najmniej tak gruba jak ramiona
+            square(g, cx2, cy2, d, col, o);
         }
+    }
+
+    /** Kwadrat d×d dokładnie na środku. */
+    private static void square(Gfx g, int cx2, int cy2, int d, int col, int o) {
+        int dx = fit(d, cx2), dy = fit(d, cy2);
+        rect(g, Math.floorDiv(cx2 - dx, 2), Math.floorDiv(cy2 - dy, 2), dx, dy, col, o);
     }
 
     private static void rect(Gfx g, int x, int y, int w, int h, int col, int o) {
