@@ -196,6 +196,7 @@ public final class JustHud {
                     for (String id : new String[] { "keystrokes", "cps", "fps", "clock" }) config().widget(id).on = true;
                     setScreen(mc, new ModsScreen(screen(mc), mods.equals("all") ? null : mods));
                 }
+                save(); // test zapisu (także do pliku wspólnego)
                 LOG("selftest: edytor otwarty");
             } else if (selftestAt > 0 && !selftestShot && Anim.now() - selftestAt > 4000) {
                 selftestShot = true;
@@ -263,6 +264,28 @@ public final class JustHud {
         //#else
         return mc.options.hideGui;
         //#endif
+    }
+
+    /** Nazwa klawisza niezależna od wersji, np. „key.keyboard.j”. */
+    static String keyNameOf(int key) {
+        try {
+            //#if MC >= 26.3
+            return InputConstants.Type.KEYBOARD.getOrCreate(key).getName();
+            //#else
+            return InputConstants.Type.KEYSYM.getOrCreate(key).getName();
+            //#endif
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    /** Kod klawisza w tej wersji gry z nazwy; -1 = nieznany. */
+    static int keyByName(String name) {
+        try {
+            return InputConstants.getKey(name).getValue();
+        } catch (Throwable e) {
+            return -1;
+        }
     }
 
     static boolean isDown(int key) {

@@ -58,8 +58,12 @@ Edytor otworzysz w świecie klawiszem **J** albo przyciskiem **✎ JustHUD** w l
 - 16 widżetów: muzyka, zbroja, efekty, strzały/totemy/bloki, klawisze WASD + myszka, CPS, współrzędne, kompas, FPS, ping, zegar, czas gry, serwer, pamięć RAM, prędkość, głód i nasycenie
 - kółko myszy zmienia rozmiar, prawy przycisk przełącza styl, Tab chowa panel; panel przesuniesz za nagłówek
 - **Wygląd**: 18 motywów – ciemne (Just, Lunar, Pigułka, Neon, Pasek, Akcent, Kontur, Bez tła) i jasne (Jasny, Lunar jasny, Szkło, Papier, Pastel, Śnieg, Jasna pigułka, Mięta, Niebo, Brzoskwinia), akcent, tło, jasny panel edytora
-- **Celownik**: własny celownik (9 kształtów, długość, przerwa, grubość, obrys, kolor, inny kolor na stworzeniu, wskaźnik ataku)
+- **Celownik** (też na liście widżetów, znajdziesz go wyszukiwarką): 12 kształtów, dokładnie na środku ekranu przy każdej skali GUI, długość, przerwa, grubość, krycie, kolor, tęcza, obrys, kropka, inny kolor na stworzeniu, wskaźnik ataku, rozszerzanie przy ruchu
 - efekty mikstur z ikonami (5 stylów)
+- **ustawienia zapisują się poza instancją** – wspólne dla wszystkich instancji i wersji Minecrafta, zostają po usunięciu instancji i reinstalacji launchera
+  (Windows `%APPDATA%\JustHUD\justhud.json`, macOS `~/Library/Application Support/JustHUD/`, Linux `~/.config/justhud/`); klawisze zapisują się nazwami, więc działają też między 26.x a starszymi wersjami.
+  Wygląd → „Wspólne we wszystkich instancjach” wyłączone = ta instancja ma własne ustawienia.
+
 Kod moda jest w [`mod/`](mod) – `npm run mod:build` buduje wszystkie wersje i kopiuje je do `assets/justhud/`.
 
 ## Konta

@@ -302,6 +302,8 @@ public class EditorScreen extends Screen {
         toggle(T.t("Jasny panel edytora", "Light editor panel"), c.editorLight, v -> c.editorLight = v);
         toggle(T.t("Przycisk w menu pauzy", "Button in pause menu"), c.pauseButton, v -> c.pauseButton = v);
         toggle(T.t("Muzyka tylko gdy gra", "Music only when playing"), c.hideMusicWhenIdle, v -> c.hideMusicWhenIdle = v);
+        // wspólny plik ustawień – te same widżety we wszystkich instancjach, zostają po reinstalacji
+        toggle(T.t("Wspólne we wszystkich instancjach", "Shared across all instances"), c.shared, v -> c.shared = v);
         cy += 3;
         row(T.t("Przywróć domyślne", "Reset to defaults"), Widgets.BAD, b -> {
             Config d = Config.defaults();

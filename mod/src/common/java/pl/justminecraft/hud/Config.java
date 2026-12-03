@@ -151,38 +151,136 @@ public class Config {
     }
 
     // ---------- zapis / odczyt ----------
+    /**
+     * Wspólne ustawienia dla wszystkich instancji (i między reinstalacjami): plik poza folderem gry.
+     * false = ta instancja ma własne ustawienia (tylko config/justhud.json).
+     */
+    public boolean shared = true;
+    /** klawisze zapisane nazwami („key.keyboard.j”) – kody liczbowe różnią się między wersjami (26.x ma inne) */
+    public Map<String, String> keyNames = new LinkedHashMap<>();
+    /** kod klawisza J w wersji, która zapisała plik – po nim poznajemy, czy kody liczbowe pasują do tej wersji */
+    public int keyBase;
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static Path file;
 
+    /** Plik wspólny: Windows %APPDATA%\\JustHUD, macOS ~/Library/Application Support/JustHUD, Linux ~/.config/justhud. */
+    static Path sharedFile() {
+        String override = System.getProperty("justhud.sharedConfig");
+        if (override != null && !override.isEmpty()) return java.nio.file.Paths.get(override);
+        String os = System.getProperty("os.name", "").toLowerCase();
+        String home = System.getProperty("user.home", ".");
+        Path dir;
+        if (os.contains("win")) {
+            String appData = System.getenv("APPDATA");
+            dir = appData != null ? java.nio.file.Paths.get(appData, "JustHUD") : java.nio.file.Paths.get(home, "AppData", "Roaming", "JustHUD");
+        } else if (os.contains("mac")) {
+            dir = java.nio.file.Paths.get(home, "Library", "Application Support", "JustHUD");
+        } else {
+            String xdg = System.getenv("XDG_CONFIG_HOME");
+            dir = xdg != null && !xdg.isEmpty() ? java.nio.file.Paths.get(xdg, "justhud") : java.nio.file.Paths.get(home, ".config", "justhud");
+        }
+        return dir.resolve("justhud.json");
+    }
+
+    private static Config read(Path f) {
+        try {
+            if (!Files.exists(f)) return null;
+            Config c = GSON.fromJson(new String(Files.readAllBytes(f), StandardCharsets.UTF_8), Config.class);
+            if (c == null) return null;
+            Config d = defaults();
+            if (c.widgets == null) c.widgets = new LinkedHashMap<>();
+            if (c.theme == null) c.theme = "just";
+            if (c.keyNames == null) c.keyNames = new LinkedHashMap<>();
+            for (WidgetCfg w : c.widgets.values()) if (w != null) { if (w.theme == null) w.theme = ""; if (w.opts == null) w.opts = new LinkedHashMap<>(); }
+            for (Map.Entry<String, WidgetCfg> e : d.widgets.entrySet()) c.widgets.putIfAbsent(e.getKey(), e.getValue());
+            return c;
+        } catch (Exception e) {
+            JustHud.LOG("Nie udało się wczytać " + f + ": " + e);
+            return null;
+        }
+    }
+
     static Config load(Path gameDir) {
         file = gameDir.resolve("config").resolve("justhud.json");
-        Config d = defaults();
-        try {
-            if (Files.exists(file)) {
-                Config c = GSON.fromJson(new String(Files.readAllBytes(file), StandardCharsets.UTF_8), Config.class);
-                if (c != null) {
-                    if (c.widgets == null) c.widgets = new LinkedHashMap<>();
-                    if (c.theme == null) c.theme = "just";
-                    for (WidgetCfg w : c.widgets.values()) if (w != null) { if (w.theme == null) w.theme = ""; if (w.opts == null) w.opts = new LinkedHashMap<>(); }
-                    for (Map.Entry<String, WidgetCfg> e : d.widgets.entrySet()) c.widgets.putIfAbsent(e.getKey(), e.getValue());
-                    return c;
-                }
-            }
-        } catch (Exception e) {
-            JustHud.LOG("Nie udało się wczytać config/justhud.json – używam domyślnych: " + e);
+        Config local = read(file);
+        Config c;
+        if (local != null && !local.shared) {
+            c = local;                                   // ta instancja ma własne ustawienia
+        } else {
+            Config global = read(sharedFile());
+            if (global != null) { c = global; c.shared = true; }
+            else if (local != null) { c = local; c.shared = true; c.save(); JustHud.LOG("ustawienia przeniesione do pliku wspólnego " + sharedFile()); }
+            else c = defaults();
         }
-        return d;
+        c.applyKeyNames();
+        JustHud.LOG("ustawienia: " + (c.shared ? "wspólne " + sharedFile() : "tylko ta instancja " + file) + ", motyw " + c.theme
+                + ", klawisz edytora " + JustHud.keyNameOf(c.editorKey) + " (" + c.editorKey + ")");
+        return c;
+    }
+
+    private static final String[] KEY_IDS = { "editor", "playPause", "next", "prev", "volUp", "volDown" };
+
+    private int[] keys() { return new int[] { editorKey, playPauseKey, nextKey, prevKey, volUpKey, volDownKey }; }
+
+    private void setKey(int i, int v) {
+        switch (i) {
+            case 0: editorKey = v; break;
+            case 1: playPauseKey = v; break;
+            case 2: nextKey = v; break;
+            case 3: prevKey = v; break;
+            case 4: volUpKey = v; break;
+            default: volDownKey = v; break;
+        }
+    }
+
+    /** Nazwy klawiszy → kody tej wersji gry (plik mógł zapisać inny Minecraft). */
+    private void applyKeyNames() {
+        int here = com.mojang.blaze3d.platform.InputConstants.KEY_J;
+        boolean foreign = keyBase != 0 && keyBase != here;   // plik zapisany przez wersję z innymi kodami klawiszy
+        for (int i = 0; i < KEY_IDS.length; i++) {
+            String n = keyNames == null ? null : keyNames.get(KEY_IDS[i]);
+            if (n != null && n.isEmpty()) { setKey(i, -1); continue; }
+            int k = n == null ? -1 : JustHud.keyByName(n);
+            if (k > 0) setKey(i, k);
+            else if (foreign) setKey(i, i == 0 ? here : -1);  // nieprzetłumaczalny kod z innej wersji – domyślny
+        }
+        keyBase = here;
+    }
+
+    private void storeKeyNames() {
+        if (keyNames == null) keyNames = new LinkedHashMap<>();
+        int[] k = keys();
+        for (int i = 0; i < KEY_IDS.length; i++) keyNames.put(KEY_IDS[i], k[i] > 0 ? JustHud.keyNameOf(k[i]) : "");
+        keyBase = com.mojang.blaze3d.platform.InputConstants.KEY_J;
+    }
+
+    private static void write(Path f, String json) throws Exception {
+        Files.createDirectories(f.getParent());
+        Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
+        Files.write(tmp, json.getBytes(StandardCharsets.UTF_8));
+        try {
+            Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     void save() {
         if (file == null) return;
+        storeKeyNames();
+        String json = GSON.toJson(this);
         try {
-            Files.createDirectories(file.getParent());
-            Path tmp = file.resolveSibling("justhud.json.tmp");
-            Files.write(tmp, GSON.toJson(this).getBytes(StandardCharsets.UTF_8));
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            write(file, json);                                   // kopia w instancji (zawsze)
         } catch (Exception e) {
             JustHud.LOG("Nie udało się zapisać ustawień: " + e);
+        }
+        if (shared) {
+            try {
+                write(sharedFile(), json);                       // wspólne dla wszystkich instancji
+            } catch (Exception e) {
+                JustHud.LOG("Nie udało się zapisać wspólnych ustawień " + sharedFile() + ": " + e);
+            }
         }
     }
 }

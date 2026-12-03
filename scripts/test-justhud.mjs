@@ -18,8 +18,11 @@ const instance = {
 const account = { name: 'Tester', uuid: crypto.randomUUID(), type: 'offline' };
 const ctx = { onStatus: (s) => console.log('•', s), onProgress: () => {}, onVersionId: (id) => { instance.versionId = id; } };
 
-// świeże ustawienia JustHUD przy każdym teście
-fs.rmSync(path.join(instance.dir, 'config', 'justhud.json'), { force: true });
+// świeże ustawienia JustHUD przy każdym teście (także wspólny plik – w test-data, żeby nie ruszać prawdziwego)
+const sharedCfg = path.join(root, 'justhud-shared-test.json');
+instance.jvmArgs += ` -Djusthud.sharedConfig=${sharedCfg}`;
+if (!process.env.KEEP_LOCAL) fs.rmSync(path.join(instance.dir, 'config', 'justhud.json'), { force: true });
+if (!process.env.KEEP_SHARED) fs.rmSync(sharedCfg, { force: true });
 const jar = await justhud.sync(instance, true);
 console.log('JustHUD:', jar);
 if (!jar) { console.log('brak jara dla', loader, mcv); process.exit(1); }
