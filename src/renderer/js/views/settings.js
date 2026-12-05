@@ -11,6 +11,7 @@ import { changeDataDir } from './onboarding.js';
 const SECTIONS = [
   ['appearance', 'Wygląd', 'palette'],
   ['game', 'Gra i wydajność', 'gauge'],
+  ['discord', 'Discord', 'discord'],
   ['java', 'Java', 'coffee'],
   ['downloads', 'Pobieranie', 'download'],
   ['storage', 'Instalacja i dane', 'folder'],
@@ -56,7 +57,7 @@ const ap = () => S.settings.appearance;
 const setAp = (patch) => { saveSettings({ appearance: patch }); applyAppearance(S.settings.appearance); };
 
 function renderSection(k, body) {
-  ({ appearance, game, java, downloads, storage, updates, advanced, about })[k](body);
+  ({ appearance, game, discord, java, downloads, storage, updates, advanced, about })[k](body);
 }
 
 function appearance(body) {
@@ -125,6 +126,37 @@ async function game(body) {
     section(t('Widżety w grze (JustHUD)'),
       setting(t('JustHUD w nowych i istniejących instancjach'), t('Muzyka z JustMusic, wytrzymałość zbroi, współrzędne, FPS i zegar – dokładane automatycznie (Fabric, Quilt, Forge, NeoForge; 1.20.1, 1.20.6, 1.21.1, 1.21.11, 26.3). W grze: klawisz J otwiera edytor. Każda instancja może to zmienić u siebie.'),
         switchEl(g.justhud !== false, (v) => saveSettings({ game: { justhud: v } })))));
+}
+
+async function discord(body) {
+  const d = S.settings.discord || {};
+  const set = (patch) => saveSettings({ discord: patch });
+  const statusEl = h('span.muted', { text: '…' });
+  const refresh = async () => {
+    const st = await api('discord:status').catch(() => null);
+    if (!st || !statusEl.isConnected) return;
+    statusEl.textContent = !st.enabled ? t('Wyłączone')
+      : !st.hasAppId ? t('Brak Application ID')
+        : st.connected ? t('Połączono') + (st.user ? ` (${st.user})` : '')
+          : st.error === 'Discord odrzucił Application ID' ? t('Discord odrzucił Application ID')
+            : t('Czekam na Discorda…');
+  };
+  refresh();
+  const iv = setInterval(() => { if (!statusEl.isConnected) clearInterval(iv); else refresh(); }, 3000);
+  const opt = (k, label, hint, def = true) => setting(label, hint, switchEl(d[k] ?? def, (v) => set({ [k]: v })));
+  body.append(
+    section(t('Status na Discordzie (Rich Presence)'),
+      setting(t('Pokazuj, w co grasz'), t('Znajomi widzą „Gra w JustMinecraft” z wersją, światem lub serwerem i czasem gry. Działa z Discordem, Vesktopem (arRPC) i Discordem z Flatpaka.'),
+        switchEl(d.enabled !== false, (v) => set({ enabled: v }).then(() => setTimeout(refresh, 400)))),
+      setting(t('Stan'), null, statusEl),
+      opt('showWorld', t('Nazwa świata'), t('W grze jednoosobowej, np. „Świat: Nowy świat”')),
+      opt('showServer', t('Adres serwera'), t('Np. „Na serwerze mc.hypixel.net”. Wyłącz, jeśli serwer jest prywatny.')),
+      opt('showInstance', t('Nazwa instancji'), t('W dymku po najechaniu na ikonę')),
+      opt('showSkin', t('Głowa skina i nick'), t('Mała ikona z Twoją postacią')),
+      opt('button', t('Przycisk „Pobierz JustMinecraft”'), null),
+      opt('inLauncher', t('Status także w launcherze'), t('„W launcherze”, gdy gra nie jest uruchomiona'), false),
+      setting(t('Własne Application ID'), t('Opcjonalnie – z Discord Developer Portal. Nazwa aplikacji to to, co znajomi widzą po „Gra w”.'),
+        input(d.appId || '', (v) => set({ appId: String(v).replace(/\D/g, '') }).then(() => setTimeout(refresh, 800)), { width: '220px', placeholder: t('domyślne') }))));
 }
 
 async function java(body) {

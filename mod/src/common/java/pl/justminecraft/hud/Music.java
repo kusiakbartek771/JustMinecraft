@@ -68,7 +68,7 @@ public final class Music {
     }
 
     private static State fetch() throws Exception {
-        JsonObject o = JsonParser.parseString(request("GET", "/game/nowplaying", null)).getAsJsonObject();
+        JsonObject o = JsonParser.parseString(request("GET", "/game/nowplaying?p=" + java.net.URLEncoder.encode(Presence.json(), "UTF-8"), null)).getAsJsonObject();
         boolean connected = o.has("connected") && o.get("connected").getAsBoolean();
         JsonElement tr = o.get("track");
         String title = null, artist = null;

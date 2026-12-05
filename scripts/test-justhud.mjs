@@ -21,6 +21,8 @@ const ctx = { onStatus: (s) => console.log('•', s), onProgress: () => {}, onVe
 // świeże ustawienia JustHUD przy każdym teście (także wspólny plik – w test-data, żeby nie ruszać prawdziwego)
 const sharedCfg = path.join(root, 'justhud-shared-test.json');
 instance.jvmArgs += ` -Djusthud.sharedConfig=${sharedCfg}`;
+// np. GAME_ARGS='--quickPlaySingleplayer Ropa' – od razu do świata
+if (process.env.GAME_ARGS) instance.gameArgs = process.env.GAME_ARGS;
 if (!process.env.KEEP_LOCAL) fs.rmSync(path.join(instance.dir, 'config', 'justhud.json'), { force: true });
 if (!process.env.KEEP_SHARED) fs.rmSync(sharedCfg, { force: true });
 const jar = await justhud.sync(instance, true);

@@ -208,6 +208,8 @@ public final class JustHud {
                 mc.stop();
             }
         }
+        ensureStarted();
+        Presence.tick(mc);
         if (mc.player == null) { worldSince = 0; return; }
         // test: -Djusthud.worldshot=true robi zrzut ekranu z widżetami po 8 s w świecie
         if (Boolean.getBoolean("justhud.worldshot") && !worldShot) {

@@ -11,6 +11,7 @@ const net = require('./core/net');
 const mc = require('./core/minecraft');
 const loaders = require('./core/loaders');
 const launcher = require('./core/launch');
+const presence = require('./presence');
 const java = require('./core/java');
 const { Instances } = require('./instances');
 const content = require('./content');
@@ -174,8 +175,9 @@ handle('settings:set', (patch) => {
   const next = store.set(patch);
   if (patch.downloads?.concurrency) net.cfg.concurrency = Math.max(2, Math.min(64, Number(patch.downloads.concurrency) || 16));
   if (patch.updates) updater.configure(next.updates);
-  if (patch.justmusic && (patch.justmusic.enabled !== undefined || patch.justmusic.port !== undefined)) {
-    if (next.justmusic.enabled) bridge.start(next.justmusic.port).then(() => { bridgeError = null; }).catch((e) => { bridgeError = `Port ${next.justmusic.port} jest zajęty przez inny program (${e.code || e.message}). Zmień port poniżej i taki sam ustaw we wtyczce „Minecraft” w JustMusic.`; toast(`JustMusic: port ${next.justmusic.port} jest zajęty (${e.code || e.message})`, { error: true }); });
+  if (patch.discord || patch.language) presence.configure(next.discord, { lang: next.language });
+  if ((patch.justmusic && (patch.justmusic.enabled !== undefined || patch.justmusic.port !== undefined)) || patch.discord?.enabled !== undefined) {
+    if (next.justmusic.enabled || next.discord?.enabled) bridge.start(next.justmusic.port).then(() => { bridgeError = null; }).catch((e) => { bridgeError = `Port ${next.justmusic.port} jest zajęty przez inny program (${e.code || e.message}). Zmień port poniżej i taki sam ustaw we wtyczce „Minecraft” w JustMusic.`; toast(`JustMusic: port ${next.justmusic.port} jest zajęty (${e.code || e.message})`, { error: true }); });
     else bridge.stop();
     if (oldPort !== next.justmusic.port) setTimeout(() => send('jm:connection', bridge.connected), 300);
   }
@@ -691,6 +693,7 @@ async function launchInstance(id, o = {}) {
     }, {
       onLog: (line) => {
         send('game:log', { instanceId: id, line });
+        presence.gameLog(id, line);
         // e4mc: adres serwera dla znajomych po „Otwórz w sieci LAN”
         const m = /hosted on domain \[([^\]\s]+)\]/i.exec(line) || /\b((?!broker\.)[a-z0-9-]+(?:\.[a-z0-9-]+)+\.e4mc\.link)\b/i.exec(line);
         if (m && e4mcDomains.get(id) !== m[1]) { e4mcDomains.set(id, m[1]); send('game:e4mc', { instanceId: id, domain: m[1] }); }
@@ -703,8 +706,11 @@ async function launchInstance(id, o = {}) {
         if (win && after === 'minimize') win.minimize();
         if (win && after === 'hide') win.hide();
         onGameStarted(inst);
+        presence.setAccount(account);
+        presence.gameStarted(inst);
       },
       onExit: async (e) => {
+        presence.gameStopped(id);
         await instances.recordPlay(id, e.playedMs).catch(() => {});
         // automatyczne kopie zmienionych światów
         if (S().backups?.auto !== false) {
@@ -769,6 +775,7 @@ handle('mods:fix', async (id, problems) => {
 });
 handle('justhud:support', async (id) => { const s = justhud.support(await instances.get(id)); return { ok: s.ok, reason: s.reason || null, file: s.jar?.file || null }; });
 handle('game:kill', (id) => launcher.kill(id));
+handle('discord:status', () => presence.status());
 handle('game:running', () => launcher.runningList());
 handle('tasks:list', () => [...tasks.values()].map(publicTask));
 handle('tasks:cancel', (id) => { tasks.get(id)?.ctrl.abort(new Error('Anulowano')); return true; });
@@ -779,6 +786,7 @@ bridge.handlers = {
   launch: async (id) => { await launchInstance(id); },
 };
 bridge.on('state', (s) => send('jm:state', s));
+bridge.on('presence', (p) => presence.hud(p));
 bridge.on('connection', (c) => {
   send('jm:connection', c);
   if (c && pendingJm.length) setTimeout(() => { for (const [cmd, a] of pendingJm.splice(0)) bridge.command(cmd, a); }, 1500);
@@ -881,7 +889,9 @@ app.whenReady().then(async () => {
   const s = S();
   net.cfg.concurrency = Math.max(2, Math.min(64, Number(s.downloads.concurrency) || 16));
   createWindow();
-  if (s.justmusic.enabled) bridge.start(s.justmusic.port).then(() => { bridgeError = null; }).catch((e) => { bridgeError = `Port ${s.justmusic.port} jest zajęty przez inny program (${e.code || e.message}). Zmień port poniżej i taki sam ustaw we wtyczce „Minecraft” w JustMusic.`; console.warn('[justmusic] most nie wystartował:', e.message); });
+  // most działa też dla samego Discorda – JustHUD podaje przez niego, gdzie jest gracz (świat / serwer)
+  if (s.justmusic.enabled || s.discord?.enabled) bridge.start(s.justmusic.port).then(() => { bridgeError = null; }).catch((e) => { bridgeError = `Port ${s.justmusic.port} jest zajęty przez inny program (${e.code || e.message}). Zmień port poniżej i taki sam ustaw we wtyczce „Minecraft” w JustMusic.`; console.warn('[justmusic] most nie wystartował:', e.message); });
+  presence.configure(s.discord, { lang: s.language, version: PKG.version });
   updater.init((st) => send('update:status', st), s.updates);
   const id = argLaunch(process.argv);
   if (id) win.webContents.once('did-finish-load', () => launchInstance(id).catch((e) => toast(e.message, { error: true })));
@@ -895,4 +905,4 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => { store.saveNow(); bridge.stop(); });
+app.on('before-quit', () => { store.saveNow(); bridge.stop(); presence.shutdown(); });

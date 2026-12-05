@@ -96,6 +96,9 @@ class JustMusicBridge extends EventEmitter {
     }
     // mod JustHUD w grze: stan muzyki (bez okładki – lżej) i sterowanie
     if (url.pathname === '/game/nowplaying' && req.method === 'GET') {
+      // JustHUD dokleja stan gry (menu / świat / serwer) – do statusu na Discordzie
+      const p = url.searchParams.get('p');
+      if (p) this.emit('presence', p.slice(0, 2000));
       const st = this.state;
       return json(200, {
         connected: this.clients.size > 0,

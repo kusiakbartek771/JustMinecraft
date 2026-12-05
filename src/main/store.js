@@ -31,6 +31,7 @@ const DEFAULTS = () => ({
     enabled: true, path: '', autostart: false, onGameStart: 'resume', playlistId: '', playlistName: '', onGameExit: 'pause',
     volumeInGame: 0, port: 47851, showNowPlaying: true,
   },
+  discord: { enabled: true, appId: '', showWorld: true, showServer: true, showInstance: true, showSkin: true, button: true, inLauncher: false },
   updates: { auto: true, channel: 'latest', checkOnStart: true },
   advanced: { devtools: false },
 });
