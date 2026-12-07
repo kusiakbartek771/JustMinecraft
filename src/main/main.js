@@ -1,5 +1,5 @@
 // JustMinecraft – proces główny: okno, IPC, zadania w tle (instalacje, pobieranie), uruchamianie gry.
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, screen, protocol, nativeImage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, screen, protocol, nativeImage, clipboard, Notification } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
@@ -12,6 +12,7 @@ const mc = require('./core/minecraft');
 const loaders = require('./core/loaders');
 const launcher = require('./core/launch');
 const presence = require('./presence');
+const mismatch = require('./mismatch');
 const java = require('./core/java');
 const { Instances } = require('./instances');
 const content = require('./content');
@@ -701,6 +702,19 @@ async function launchInstance(id, o = {}) {
       onLog: (line) => {
         send('game:log', { instanceId: id, line });
         presence.gameLog(id, line);
+        mismatch.onLine(inst, line, (r) => {
+          send('game:mismatch', r);
+          // launcher jest zwykle schowany pod oknem gry – krótkie powiadomienie systemowe
+          const it = r.items[0];
+          if (it && Notification.isSupported() && !win?.isFocused()) {
+            try {
+              new Notification({
+                title: `Serwer ${r.server || ''} odrzucił połączenie`.trim(),
+                body: it.kind === 'server-missing' ? `Mod „${it.modName}” jest tylko w grze – nie ma go na serwerze.` : it.kind === 'client-missing' ? `Serwer wymaga moda „${it.modName}”, którego nie masz.` : `Niezgodna wersja moda „${it.modName}”.`,
+              }).show();
+            } catch {}
+          }
+        });
         // e4mc: adres serwera dla znajomych po „Otwórz w sieci LAN”
         const m = /hosted on domain \[([^\]\s]+)\]/i.exec(line) || /\b((?!broker\.)[a-z0-9-]+(?:\.[a-z0-9-]+)+\.e4mc\.link)\b/i.exec(line);
         if (m && e4mcDomains.get(id) !== m[1]) { e4mcDomains.set(id, m[1]); send('game:e4mc', { instanceId: id, domain: m[1] }); }

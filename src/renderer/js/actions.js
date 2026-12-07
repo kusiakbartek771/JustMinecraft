@@ -78,6 +78,46 @@ function modProblems(inst, problems) {
   });
 }
 
+/** Serwer odrzucił połączenie przez niezgodne mody – zamiast mylącego „Please use NeoForge X” mówimy, który mod. */
+export function showMismatch(inst, r) {
+  const where = r.server ? t('Serwer {s}', { s: r.server }) : t('Serwer');
+  modal((body, close) => {
+    body.append(h('p', { text: t('{where} nie wpuścił Cię, bo mody w grze i na serwerze się różnią. Komunikat o wersji NeoForge/Forge jest mylący – wersja loadera nie ma tu znaczenia.', { where }) }));
+    const list = h('div.col', { style: { gap: '8px', maxHeight: '360px', overflow: 'auto' } });
+    for (const it of r.items) {
+      const what = it.kind === 'server-missing'
+        ? t('Mod „{m}” jest w grze, ale nie ma go na serwerze.', { m: it.modName })
+        : it.kind === 'client-missing'
+          ? t('Serwer wymaga moda „{m}”, którego nie masz w tej instancji.', { m: it.modName })
+          : t('Mod „{m}” ma inną wersję w grze i na serwerze – użyj tej samej.', { m: it.modName });
+      const fileTxt = it.file ? (it.inside ? t('Plik: {f} (mod „{m}” jest w nim wbudowany)', { f: it.file, m: it.modName }) : t('Plik: {f}', { f: it.file })) : '';
+      const how = it.kind === 'server-missing'
+        ? t('Wgraj ten plik do folderu mods na serwerze (i zrestartuj serwer) albo wyłącz go w grze.')
+        : it.kind === 'client-missing' ? t('Zainstaluj ten mod w instancji (taka sama wersja jak na serwerze).') : '';
+      const row = h('div.card.card-pad', { style: { padding: '10px 12px' } },
+        h('div', { text: what, style: { fontWeight: '600' } }),
+        fileTxt ? h('small.muted', { text: fileTxt, style: { display: 'block' } }) : null,
+        how ? h('small.muted', { text: how, style: { display: 'block', marginTop: '2px' } }) : null);
+      const acts = h('div.row', { style: { marginTop: '8px', gap: '6px' } });
+      if (it.path) acts.append(btn(t('Pokaż plik'), () => api('shell:showItem', it.path), { small: true, icon: 'folder' }));
+      if (it.file && it.kind === 'server-missing') {
+        acts.append(btn(it.inside ? t('Wyłącz {f}', { f: it.file }) : t('Wyłącz w grze'), async () => {
+          try { await api('content:toggle', inst.id, 'mod', null, it.file, false); toast(t('Wyłączono {f}', { f: it.file }), { success: true }); emit('content-changed', inst.id); close(); } catch (e) { toastError(e); }
+        }, { small: true, kind: 'ghost' }));
+      }
+      if (it.kind === 'client-missing') {
+        acts.append(btn(t('Zainstaluj z Modrinth'), async () => {
+          try { await api('modrinth:install', { instanceId: inst.id, projectId: it.ns, type: 'mod', title: it.modName }); emit('content-changed', inst.id); close(); } catch (e) { toastError(e); }
+        }, { small: true, icon: 'download' }));
+      }
+      if (acts.childNodes.length) row.append(acts);
+      list.append(row);
+    }
+    if (!r.items.length) list.append(h('div.muted', { text: t('Gra nie podała, który mod jest niezgodny. Porównaj listę modów w instancji z folderem mods na serwerze.') }));
+    body.append(list, h('small.muted', { text: t('Komunikat serwera: {r}', { r: r.reason }), style: { display: 'block', marginTop: '10px' } }));
+  }, { title: t('Niezgodne mody – {name}', { name: inst.name }), icon: 'alert', wide: true, actions: [{ label: t('OK'), kind: 'primary' }] });
+}
+
 export function showCrash(inst, e) {
   const text = e.crashReport?.text || (e.tail || []).join('\n');
   const hint = crashHint(text);

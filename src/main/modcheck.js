@@ -353,4 +353,4 @@ async function fix(inst, problems, ctx = {}) {
   return { done, failed };
 }
 
-module.exports = { check, fix, fabricMatches, mavenMatches };
+module.exports = { check, fix, readMeta, fabricMatches, mavenMatches };

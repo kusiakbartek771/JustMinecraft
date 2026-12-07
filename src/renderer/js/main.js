@@ -7,7 +7,7 @@ import { icon } from './icons.js';
 import { navigate, route } from './router.js';
 import { buildShell } from './shell.js';
 import { pushLog } from './views/console.js';
-import { showCrash } from './actions.js';
+import { showCrash, showMismatch } from './actions.js';
 import { onboarding } from './views/onboarding.js';
 import { openCreate } from './views/create.js';
 import './views/home.js';
@@ -74,6 +74,10 @@ function wireEvents() {
   window.jl.on('game:bench', ({ instanceId, result }) => {
     const inst = S.instances.find((i) => i.id === instanceId);
     if (inst) import('./views/perf.js').then((m) => m.showBench(inst, result));
+  });
+  window.jl.on('game:mismatch', (r) => {
+    const inst = S.instances.find((i) => i.id === r.instanceId);
+    if (inst) showMismatch(inst, r);
   });
   window.jl.on('game:e4mc', ({ instanceId, domain }) => {
     navigator.clipboard.writeText(domain).catch(() => {});
