@@ -658,6 +658,13 @@ function watchBench(id, file) {
   }, 2000);
 }
 handle('e4mc:domain', (id) => e4mcDomains.get(id) || null);
+async function rememberModIssues(id, keys) {
+  try {
+    const cur = await instances.get(id);
+    const set = new Set([...(cur.modcheckOk || []), ...keys]);
+    await instances.update(id, { modcheckOk: [...set].slice(-500) });
+  } catch {}
+}
 async function launchInstance(id, o = {}) {
   const inst = await instances.get(id);
   if (launcher.running.has(id)) throw new Error(`${inst.name} już działa`);
@@ -708,9 +715,12 @@ async function launchInstance(id, o = {}) {
         onGameStarted(inst);
         presence.setAccount(account);
         presence.gameStarted(inst);
+        if (o.modIssues?.length) setTimeout(() => { if (launcher.running.has(id)) rememberModIssues(id, o.modIssues); }, 120e3);
       },
       onExit: async (e) => {
         presence.gameStopped(id);
+        // „Graj mimo to” i gra działała (bez awarii, co najmniej minutę) – te ostrzeżenia były fałszywe
+        if (o.modIssues?.length && !e.crashed && e.playedMs > 60e3) rememberModIssues(id, o.modIssues);
         await instances.recordPlay(id, e.playedMs).catch(() => {});
         // automatyczne kopie zmienionych światów
         if (S().backups?.auto !== false) {

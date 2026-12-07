@@ -74,88 +74,148 @@ function mavenMatches(range, v) {
   });
 }
 
+/** Czy zakres Mavena obejmuje jakąkolwiek wersję z tej samej linii co v (1.21.1 → 1.21, 1.21.0…1.21.30)? */
+function sameLine(range, v) {
+  const exact = mavenMatches(range, v);
+  if (exact !== false) return exact;
+  const [a, b] = parts(v);
+  const line = `${a}.${b}`;
+  for (const c of [line, ...Array.from({ length: 31 }, (_, i) => `${line}.${i}`)]) if (mavenMatches(range, c)) return true;
+  return false;
+}
+
 // ---------- metadane ----------
+// wartość klucza w bloku TOML (bez komentarza na końcu linii, z cudzysłowami albo bez)
+function tomlVal(block, k) {
+  const m = block.match(new RegExp(`^\\s*${k}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^#\\n]*))`, 'm'));
+  if (!m) return undefined;
+  return (m[1] ?? m[2] ?? m[3] ?? '').trim();
+}
+
+// bloki [[nazwa]] (także z komentarzem po nawiasie: „[[mods]] #mandatory”)
+function tomlBlocks(toml, header) {
+  const re = new RegExp(`^\\s*\\[\\[\\s*${header.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\]\\]\\s*(?:#.*)?$`, 'gm');
+  const starts = [];
+  let m;
+  while ((m = re.exec(toml))) starts.push(m.index + m[0].length);
+  return starts.map((st) => {
+    const rest = toml.slice(st);
+    const next = rest.search(/^\s*\[/m);
+    return next < 0 ? rest : rest.slice(0, next);
+  });
+}
+
+function tomlMods(toml) {
+  return tomlBlocks(toml, 'mods').map((b) => tomlVal(b, 'modId')).filter(Boolean);
+}
+
 function tomlDeps(toml, modId) {
   const out = [];
-  const re = new RegExp(`\\[\\[dependencies\\.${modId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\]([\\s\\S]*?)(?=\\n\\s*\\[|$)`, 'g');
-  let m;
-  while ((m = re.exec(toml))) {
-    const b = m[1];
-    const val = (k) => b.match(new RegExp(`^\\s*${k}\\s*=\\s*["']?([^"'\\n]+)["']?`, 'm'))?.[1]?.trim();
-    const mandatory = val('mandatory') === 'true' || val('type') === 'required';
-    const side = (val('side') || 'BOTH').toUpperCase();
-    if (val('modId')) out.push({ id: val('modId'), range: val('versionRange'), required: mandatory && side !== 'SERVER' });
+  for (const b of tomlBlocks(toml, `dependencies.${modId}`)) {
+    const id = tomlVal(b, 'modId');
+    if (!id) continue;
+    const type = (tomlVal(b, 'type') || '').toLowerCase();
+    const mandatory = type ? type === 'required' : tomlVal(b, 'mandatory') === 'true';
+    const side = (tomlVal(b, 'side') || 'BOTH').toUpperCase();
+    out.push({ id, range: tomlVal(b, 'versionRange'), required: mandatory && side !== 'SERVER' });
   }
   return out;
 }
 
-async function readMeta(file) {
-  const want = ['fabric.mod.json', 'quilt.mod.json', 'META-INF/mods.toml', 'META-INF/neoforge.mods.toml'];
-  let m;
-  try { m = await zip.read(file, (n) => want.includes(n) || /^META-INF\/jars(in-?jar)?\/.+\.jar$/i.test(n) || /^META-INF\/jarjar\/.+\.jar$/i.test(n)); } catch { return null; }
-  const meta = { ids: new Set(), deps: [], breaks: [], loaders: new Set(), mc: null, mcKind: null, id: null, version: null };
-  const fab = m.get('fabric.mod.json');
-  if (fab) {
-    try {
-      const j = JSON.parse(fab.toString('utf8').replace(/[\u0000-\u001f]+/g, ' '));
-      meta.id = j.id; meta.version = j.version; meta.ids.add(j.id); meta.loaders.add('fabric');
-      for (const p of j.provides || []) meta.ids.add(typeof p === 'string' ? p : p.id);
-      for (const [id, r] of Object.entries(j.depends || {})) {
-        if (id === 'minecraft') { meta.mc = r; meta.mcKind = 'fabric'; continue; }
-        meta.deps.push({ id, range: r, required: true });
-      }
-      for (const [id, r] of Object.entries(j.breaks || {})) meta.breaks.push({ id, range: r });
-    } catch {}
+const parseJson = (buf) => JSON.parse(buf.toString('utf8').replace(/^﻿/, '').replace(/[\u0000-\u001f]+/g, ' '));
+
+// Pliki opisu, które czyta dany loader. Mody „na wszystko” (Fabric + Forge + NeoForge w jednym jarze) mają
+// kilka opisów – liczy się tylko ten, który wczyta loader instancji (inaczej np. NeoForge „wymaga Fabric API”).
+const META_FILES = {
+  fabric: ['fabric.mod.json'],
+  quilt: ['quilt.mod.json', 'fabric.mod.json'],
+  forge: ['META-INF/mods.toml'],
+  neoforge: ['META-INF/neoforge.mods.toml', 'META-INF/mods.toml'],
+};
+const ALL_META = ['fabric.mod.json', 'quilt.mod.json', 'META-INF/mods.toml', 'META-INF/neoforge.mods.toml'];
+
+function readFabric(meta, buf) {
+  const j = parseJson(buf);
+  meta.id = j.id; meta.version = j.version; meta.ids.add(j.id);
+  for (const p of j.provides || []) meta.ids.add(typeof p === 'string' ? p : p.id);
+  for (const [id, r] of Object.entries(j.depends || {})) {
+    if (id === 'minecraft') { meta.mc = r; meta.mcKind = 'fabric'; continue; }
+    meta.deps.push({ id, range: r, required: true });
   }
-  const qu = m.get('quilt.mod.json');
-  if (qu) {
-    try {
-      const q = JSON.parse(qu.toString('utf8')).quilt_loader || {};
-      meta.id = meta.id || q.id; meta.ids.add(q.id); meta.loaders.add('quilt');
-      for (const p of q.provides || []) meta.ids.add(typeof p === 'string' ? p : p.id);
-      for (const d of q.depends || []) {
-        const id = typeof d === 'string' ? d : d.id;
-        if (id === 'minecraft') { meta.mc = typeof d === 'string' ? '*' : d.versions; meta.mcKind = 'fabric'; continue; }
-        if (!(typeof d === 'object' && d.optional)) meta.deps.push({ id, range: d.versions, required: true });
-      }
-    } catch {}
+  for (const [id, r] of Object.entries(j.breaks || {})) meta.breaks.push({ id, range: r });
+}
+
+function readQuilt(meta, buf) {
+  const q = parseJson(buf).quilt_loader || {};
+  meta.id = q.id; meta.version = q.version; meta.ids.add(q.id);
+  for (const p of q.provides || []) meta.ids.add(typeof p === 'string' ? p : p.id);
+  for (const d of q.depends || []) {
+    const id = typeof d === 'string' ? d : d.id;
+    if (id === 'minecraft') { meta.mc = typeof d === 'string' ? '*' : d.versions; meta.mcKind = 'fabric'; continue; }
+    if (!(typeof d === 'object' && d.optional)) meta.deps.push({ id, range: d.versions, required: true });
   }
-  for (const name of ['META-INF/neoforge.mods.toml', 'META-INF/mods.toml']) {
-    const t = m.get(name)?.toString('utf8');
-    if (!t) continue;
-    meta.loaders.add(name.includes('neoforge') ? 'neoforge' : 'forge');
-    for (const block of t.split(/^\s*\[\[mods\]\]\s*$/m).slice(1)) {
-      const id = block.match(/^\s*modId\s*=\s*["']([^"']+)/m)?.[1];
-      if (!id) continue;
-      meta.id = meta.id || id; meta.ids.add(id);
-      for (const d of tomlDeps(t, id)) {
-        if (d.id === 'minecraft') { if (!meta.mc) { meta.mc = d.range; meta.mcKind = 'maven'; } continue; }
-        meta.deps.push(d);
-      }
+}
+
+function readToml(meta, text) {
+  for (const id of tomlMods(text)) {
+    meta.id = meta.id || id; meta.ids.add(id);
+    for (const d of tomlDeps(text, id)) {
+      if (d.id === 'minecraft') { if (!meta.mc) { meta.mc = d.range; meta.mcKind = 'maven'; } continue; }
+      meta.deps.push(d);
     }
+  }
+}
+
+const LOADER_OF = { 'fabric.mod.json': 'fabric', 'quilt.mod.json': 'quilt', 'META-INF/mods.toml': 'forge', 'META-INF/neoforge.mods.toml': 'neoforge' };
+
+/** Opis moda z punktu widzenia loadera `loader` (connector = mody Fabric na NeoForge/Forge przez Sinytra Connector). */
+async function readMeta(file, loader = null, connector = false) {
+  let m;
+  try { m = await zip.read(file, (n) => ALL_META.includes(n) || /^META-INF\/jars(in-?jar)?\/.+\.jar$/i.test(n) || /^META-INF\/jarjar\/.+\.jar$/i.test(n)); } catch { return null; }
+  const meta = { ids: new Set(), deps: [], breaks: [], loaders: new Set(), mc: null, mcKind: null, id: null, version: null };
+  for (const n of ALL_META) if (m.has(n)) meta.loaders.add(LOADER_OF[n]);
+  // który opis czyta loader instancji
+  let use = (META_FILES[loader] || ALL_META).find((n) => m.has(n));
+  if (!use && connector && (loader === 'neoforge' || loader === 'forge')) use = ['fabric.mod.json'].find((n) => m.has(n));
+  if (!use && !loader) use = ALL_META.find((n) => m.has(n));
+  try {
+    if (use === 'fabric.mod.json') readFabric(meta, m.get(use));
+    else if (use === 'quilt.mod.json') readQuilt(meta, m.get(use));
+    else if (use) readToml(meta, m.get(use).toString('utf8'));
+  } catch {}
+  // id z pozostałych opisów też się liczą jako „dostarczane” (np. ten sam mod w wersji na inny loader)
+  for (const n of ALL_META) {
+    if (n === use || !m.has(n)) continue;
+    try {
+      if (n === 'fabric.mod.json') meta.ids.add(parseJson(m.get(n)).id);
+      else if (n === 'quilt.mod.json') meta.ids.add(parseJson(m.get(n)).quilt_loader?.id);
+      else for (const id of tomlMods(m.get(n).toString('utf8'))) meta.ids.add(id);
+    } catch {}
   }
   // zagnieżdżone jary (biblioteki dołączone do moda) też dostarczają id
   for (const [name, buf] of m) {
     if (!name.endsWith('.jar')) continue;
     try {
-      const inner = await zip.read(buf, ['fabric.mod.json', 'quilt.mod.json', 'META-INF/mods.toml', 'META-INF/neoforge.mods.toml']);
+      const inner = await zip.read(buf, ALL_META);
       const f = inner.get('fabric.mod.json');
-      if (f) { const j = JSON.parse(f.toString('utf8').replace(/[\u0000-\u001f]+/g, ' ')); meta.ids.add(j.id); for (const p of j.provides || []) meta.ids.add(typeof p === 'string' ? p : p.id); }
+      if (f) { const j = parseJson(f); meta.ids.add(j.id); for (const p of j.provides || []) meta.ids.add(typeof p === 'string' ? p : p.id); }
       const q = inner.get('quilt.mod.json');
-      if (q) meta.ids.add(JSON.parse(q.toString('utf8')).quilt_loader?.id);
+      if (q) meta.ids.add(parseJson(q).quilt_loader?.id);
       for (const tn of ['META-INF/mods.toml', 'META-INF/neoforge.mods.toml']) {
         const tt = inner.get(tn)?.toString('utf8');
-        if (tt) for (const mm of tt.matchAll(/^\s*modId\s*=\s*["']([^"']+)/gm)) meta.ids.add(mm[1]);
+        if (tt) for (const id of tomlMods(tt)) meta.ids.add(id);
       }
     } catch {}
     meta.ids.add(path.basename(name).replace(/-\d.*$/, '').toLowerCase());
   }
   meta.ids.delete(undefined);
+  meta.ids.delete(null);
   return meta;
 }
 
-function loaderOk(meta, loader, mc) {
+function loaderOk(meta, loader, mc, connector = false) {
   if (!meta.loaders.size) return true;
+  if (connector && (loader === 'neoforge' || loader === 'forge') && meta.loaders.has('fabric')) return true;
   if (loader === 'fabric') return meta.loaders.has('fabric');
   if (loader === 'quilt') return meta.loaders.has('fabric') || meta.loaders.has('quilt');
   if (loader === 'forge') return meta.loaders.has('forge');
@@ -164,6 +224,9 @@ function loaderOk(meta, loader, mc) {
 }
 
 const LOADER_NAME = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
+
+/** Klucz ostrzeżenia – zmienia się razem z plikiem (aktualizacja moda = sprawdzamy od nowa). */
+const problemKey = (p) => `${p.kind}|${p.file || ''}|${p.dep || ''}`;
 
 /** Sprawdza mody instancji. Zwraca { problems: [{ kind, text, file?, fix? }] }. */
 async function check(inst) {
@@ -175,14 +238,23 @@ async function check(inst) {
   const mods = [];
   for (const f of files) {
     const full = path.join(dir, f);
-    const meta = await readMeta(full);
+    const meta = await readMeta(full, inst.loader);
     if (!meta) { problems.push({ kind: 'broken', file: f, text: `${f} jest uszkodzony (to nie jest poprawny plik .jar).`, fix: { action: 'disable', file: f } }); continue; }
     const st = await fsp.stat(full).catch(() => ({ mtimeMs: 0 }));
     mods.push({ file: f, meta, mtime: st.mtimeMs });
   }
-  const provided = new Set(BUILTIN);
-  for (const m of mods) for (const id of m.meta.ids) provided.add(id);
-  const hasFabricApi = provided.has('fabric-api') || provided.has('fabric');
+  // Sinytra Connector: mody Fabric działają też na NeoForge/Forge – czytamy wtedy ich opis Fabric
+  const connector = (inst.loader === 'neoforge' || inst.loader === 'forge') && mods.some((m) => m.meta.ids.has('connector'));
+  if (connector) {
+    for (const m of mods) if (!m.meta.id && m.meta.loaders.has('fabric')) m.meta = (await readMeta(path.join(dir, m.file), inst.loader, true)) || m.meta;
+  }
+  // id porównujemy bez różnicy między „-” a „_” (Fabric: fabric-api, NeoForge/Forgified: fabric_api)
+  const norm = (id) => String(id || '').toLowerCase().replace(/-/g, '_');
+  const provided = new Set([...BUILTIN].map(norm));
+  for (const m of mods) for (const id of m.meta.ids) provided.add(norm(id));
+  if (connector) for (const id of ['fabricloader', 'fabric_loader', 'connector']) provided.add(id);
+  const has = (id) => provided.has(norm(id));
+  const hasFabricApi = has('fabric-api') || has('fabric');
   const byId = new Map();
   for (const m of mods) if (m.meta.id) byId.set(m.meta.id, [...(byId.get(m.meta.id) || []), m]);
 
@@ -195,18 +267,20 @@ async function check(inst) {
   for (const m of mods) {
     const name = m.meta.id || m.file;
     // loader
-    if (!loaderOk(m.meta, inst.loader, inst.mc)) {
+    if (!loaderOk(m.meta, inst.loader, inst.mc, connector)) {
       problems.push({ kind: 'loader', file: m.file, text: `${name} jest dla ${[...m.meta.loaders].map((l) => LOADER_NAME[l] || l).join('/')}, a ta instancja używa ${LOADER_NAME[inst.loader]}.`, fix: { action: 'disable', file: m.file } });
       continue;
     }
     // wersja gry
-    const okMc = m.meta.mcKind === 'fabric' ? fabricMatches(m.meta.mc, inst.mc) : m.meta.mcKind === 'maven' ? mavenMatches(m.meta.mc, inst.mc) : null;
+    // Forge/NeoForge w praktyce wczytują mody z tej samej linii wersji (np. Iris „[1.21,1.21.1)” działa na 1.21.1),
+    // więc zgłaszamy tylko mody dla zupełnie innej wersji (np. 1.20 na 1.21.1). Fabric sprawdza dokładnie.
+    const okMc = m.meta.mcKind === 'fabric' ? fabricMatches(m.meta.mc, inst.mc) : m.meta.mcKind === 'maven' ? sameLine(m.meta.mc, inst.mc) : null;
     if (okMc === false) problems.push({ kind: 'version', file: m.file, text: `${name} jest dla Minecrafta ${String(m.meta.mc)}, a instancja ma ${inst.mc}.`, fix: { action: 'update', file: m.file, id: m.meta.id } });
     // zależności
     for (const d of m.meta.deps) {
-      if (!d.required || provided.has(d.id)) continue;
-      if (hasFabricApi && /^fabric(-|$)/.test(d.id)) continue;
-      if (/^fabric(-|$)/.test(d.id) && !hasFabricApi) { problems.push({ kind: 'missing', file: m.file, dep: 'fabric-api', text: `${name} wymaga Fabric API.`, fix: { action: 'install', id: 'fabric-api' } }); continue; }
+      if (!d.required || has(d.id)) continue;
+      if (hasFabricApi && /^fabric([-_]|$)/.test(d.id)) continue;
+      if (/^fabric([-_]|$)/.test(d.id) && !hasFabricApi) { problems.push({ kind: 'missing', file: m.file, dep: 'fabric-api', text: `${name} wymaga Fabric API.`, fix: { action: 'install', id: 'fabric-api' } }); continue; }
       problems.push({ kind: 'missing', file: m.file, dep: d.id, text: `${name} wymaga moda „${d.id}”, którego brakuje.`, fix: { action: 'install', id: d.id } });
     }
     for (const b of m.meta.breaks) {
@@ -223,7 +297,18 @@ async function check(inst) {
   }
   // jedna propozycja instalacji na zależność
   const seen = new Set();
-  return { problems: problems.filter((p) => { const k = p.fix?.action === 'install' ? `install:${p.fix.id}` : `${p.kind}:${p.file}:${p.text}`; if (seen.has(k)) return false; seen.add(k); return true; }) };
+  // ostrzeżenia, przy których gra i tak działała („Graj mimo to” bez awarii) – nie pokazujemy ich ponownie
+  const ok = new Set(inst.modcheckOk || []);
+  return {
+    problems: problems.filter((p) => {
+      p.key = problemKey(p);
+      if (ok.has(p.key)) return false;
+      const k = p.fix?.action === 'install' ? `install:${p.fix.id}` : `${p.kind}:${p.file}:${p.text}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }),
+  };
 }
 
 /** Naprawia, co się da: wyłącza złe pliki, doinstalowuje brakujące zależności z Modrinth, aktualizuje mody do wersji gry. */

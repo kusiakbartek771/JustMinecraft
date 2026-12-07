@@ -25,6 +25,8 @@ export async function play(inst, o = {}) {
     if (r.problems.length) {
       const choice = await modProblems(inst, r.problems);
       if (choice === 'cancel') return;
+      // jeśli gra mimo to ruszy bez awarii, launcher zapamięta te ostrzeżenia jako niegroźne
+      if (choice === 'play') o = { ...o, modIssues: r.problems.map((p) => p.key).filter(Boolean) };
       if (choice === 'fix') {
         try {
           const f = await api('mods:fix', inst.id, r.problems);
@@ -55,7 +57,7 @@ function modProblems(inst, problems) {
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     const fixable = problems.some((p) => p.fix);
     const m = modal((body, close) => {
-      body.append(h('p.muted', { text: t('Przed startem znalazłem problemy z modami. Gra prawdopodobnie by się wysypała.') }));
+      body.append(h('p.muted', { text: t('Przed startem znalazłem możliwe problemy z modami – gra może się przez nie nie uruchomić. Jeśli wybierzesz „Graj mimo to” i gra zadziała, nie będę już o nie pytać.') }));
       const list = h('div.col', { style: { gap: '6px', maxHeight: '320px', overflow: 'auto' } });
       for (const p of problems) {
         const fx = p.fix?.action === 'install' ? t('doinstaluję {x}', { x: p.fix.id }) : p.fix?.action === 'disable' ? t('wyłączę plik') : p.fix?.action === 'update' ? t('pobiorę wersję dla {v} albo wyłączę', { v: inst.mc }) : t('do ręcznego sprawdzenia');
