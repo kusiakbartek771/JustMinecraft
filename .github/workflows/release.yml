@@ -9,6 +9,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      only_mac_tag:
+        description: 'Dobuduj tylko macOS do istniejącego wydania (np. v1.3.4). Puste = pełny build.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -18,7 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS na Intelu: Maców ARM w GitHub Actions często brakuje (zadanie czeka i jest anulowane).
+        # Z Intela electron-builder buduje obie wersje (x64 i arm64).
+        os: ${{ fromJSON(inputs.only_mac_tag && '["macos-15-intel"]' || '["ubuntu-latest","windows-latest","macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -41,4 +48,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # macOS bez certyfikatu Apple – aplikacja nie jest podpisana
           CSC_IDENTITY_AUTO_DISCOVERY: false
+        if: ${{ !inputs.only_mac_tag }}
         run: npx electron-builder --publish always
+      - name: Build macOS i dołączenie do istniejącego wydania
+        if: ${{ inputs.only_mac_tag }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          npx electron-builder --publish never
+          cd dist
+          gh release upload "${{ inputs.only_mac_tag }}" *.dmg *.zip *.blockmap latest-mac.yml --clobber -R "${{ github.repository }}"
