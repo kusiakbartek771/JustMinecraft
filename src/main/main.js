@@ -355,7 +355,9 @@ handle('content:remove', async (id, type, world, files) => {
 });
 handle('content:identify', async (id, type, world) => {
   const inst = await instances.get(id);
-  return modrinth.identify(inst, await content.list(inst, type, world));
+  let n = await modrinth.identify(inst, await content.list(inst, type, world)).catch(() => 0);
+  n += await curseforge.identify(inst, await content.list(inst, type, world)).catch(() => 0);
+  return n;
 });
 handle('content:checkUpdates', async (id, type, world) => {
   const inst = await instances.get(id);

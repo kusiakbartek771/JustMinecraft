@@ -132,7 +132,9 @@ async function list(inst, type, world) {
       cache[rel] = c;
       dirty = true;
     }
-    const info = idx.files[rel] || null;
+    let info = idx.files[rel] || null;
+    // oznaczenie „lokalny” dotyczy konkretnego pliku – po podmianie sprawdzamy go od nowa
+    if (info?.source === 'local' && info.sha1 !== c.sha1) info = null;
     out.push({
       file: name, rel, path: full, enabled: !disabled, folder: isFolder, size: st.size, mtime: st.mtimeMs, sha1: c.sha1,
       name: info?.title || c.meta.name || base.replace(/\.(jar|zip)$/i, ''),

@@ -177,6 +177,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; line-height
 .chip.loader { color: #111; }
 .chip.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
 .chip.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.chip.src-mr { background: color-mix(in srgb, #1bd96a 16%, transparent); color: #1bd96a; }
+.chip.src-cf { background: color-mix(in srgb, #f16436 16%, transparent); color: #f16436; }
+.chip.src-local { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 button.chip { border: 0; font: inherit; font-size: 12px; font-weight: 600; }
 .chip.clickable { cursor: pointer; }
 .chip.clickable:hover { color: var(--text); }

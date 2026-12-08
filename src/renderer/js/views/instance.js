@@ -96,8 +96,8 @@ registerView('instance', async (root, param) => {
         if (ctype === 'datapack' && !world) world = '*';
         items = await api('content:list', id, ctype, world);
         draw();
-        // nieznane pliki – spróbuj rozpoznać na Modrinth (nazwy, ikony, aktualizacje)
-        if (items.some((i) => i.sha1 && !i.projectId) && !silent) {
+        // nieznane pliki – spróbuj rozpoznać na Modrinth i CurseForge (nazwy, ikony, aktualizacje, źródło)
+        if (items.some((i) => i.sha1 && !i.source) && !silent) {
           api('content:identify', id, ctype, world).then(async (n) => { if (n) { items = await api('content:list', id, ctype, world); draw(); } }).catch(() => {});
         }
       } catch (e) { list.replaceChildren(empty('alert', t('Błąd'), e.message)); }
@@ -192,6 +192,14 @@ registerView('instance', async (root, param) => {
       load(true);
     }
 
+    function sourceChip(src) {
+      if (src === 'modrinth') return h('span.chip.src-mr', { text: 'Modrinth', title: t('Pobrany z Modrinth – znajomi pobiorą go z kodu Just') });
+      if (src === 'curseforge') return h('span.chip.src-cf', { text: 'CurseForge', title: t('Plik z CurseForge – znajomi pobiorą go z kodu Just') });
+      if (src === 'builtin') return h('span.chip.accent', { text: 'JustMinecraft', title: t('Mod wbudowany w launcher – nie trafia do kodu Just') });
+      if (src === 'local') return h('span.chip.src-local', { text: t('lokalny'), title: t('Nie ma go na Modrinth ani CurseForge – w kodzie Just trzeba go dołączyć jako plik lokalny') });
+      return null;
+    }
+
     function itemRow(it) {
       const up = updates[it.sha1];
       const ic = h('div.ci-icon', null, it.icon ? h('img', { src: it.icon, loading: 'lazy', onError: (e) => { e.target.replaceWith(h('span', { html: icon('puzzle') })); } }) : h('span', { html: icon(it.folder ? 'folder' : CONTENT_TABS.find((c) => c[0] === ctype)[2]) }));
@@ -212,6 +220,7 @@ registerView('instance', async (root, param) => {
           h('small', { text: [it.version, it.authors?.length ? it.authors.slice(0, 2).join(', ') : null, it.file].filter(Boolean).join(' · ') })),
         it.broken ? h('span.chip.warn', { text: t('uszkodzony') }) : null,
         it.source === 'drive' ? h('span.chip', { title: 'Google Drive', html: icon('drive') }) : null,
+        it.folder ? null : sourceChip(it.source),
         up ? h('button.chip.ok.clickable', { title: t('Aktualizuj do {v}', { v: up.number }), onClick: () => updateAll([it.sha1]) }, h('span', { html: icon('download') }), up.number.slice(0, 18)) : null,
         h('span.muted.small', { style: { width: '70px', textAlign: 'right' }, text: it.folder ? t('folder') : fmtBytes(it.size) }),
         switchEl(it.enabled, (v) => toggle(it, v)),

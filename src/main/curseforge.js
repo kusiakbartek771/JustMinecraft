@@ -277,7 +277,37 @@ async function matchFiles(fingerprints) {
   return out;
 }
 
+/**
+ * Rozpoznaje pliki z listy zawartości na CurseForge (po odcisku) i zapisuje je w indeksie instancji.
+ * Pliki, których nie ma ani na Modrinth, ani na CurseForge, oznacza jako lokalne (z SHA1, żeby nie sprawdzać ich ponownie).
+ */
+async function identify(inst, items) {
+  const unknown = items.filter((i) => i.sha1 && !i.source && !i.folder);
+  if (!unknown.length || !hasKey()) return 0;
+  for (const it of unknown) it.fp = fingerprint(await fsp.readFile(it.path));
+  const found = await matchFiles(unknown.map((i) => i.fp));
+  const ids = [...new Set([...found.values()].map((m) => Number(m.modId)))];
+  const mods = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await cf('/mods', { body: { modIds: ids.slice(i, i + 100) } }).catch(() => []);
+    for (const m of r || []) mods.set(String(m.id), mapMod(m));
+  }
+  const idx = await content.loadIndex(inst);
+  let n = 0;
+  for (const it of unknown) {
+    const m = found.get(it.fp);
+    if (m) {
+      const p = mods.get(m.modId);
+      idx.files[it.rel] = { source: 'curseforge', projectId: m.modId, versionId: m.fileId, title: p?.title, icon: p?.icon, slug: p?.slug, description: p?.description, at: Date.now() };
+      n++;
+    } else if (/^justhud-/i.test(path.basename(it.rel))) idx.files[it.rel] = { source: 'builtin', at: Date.now() };
+    else idx.files[it.rel] = { source: 'local', sha1: it.sha1, at: Date.now() };
+  }
+  await content.saveIndex(inst, idx);
+  return n;
+}
+
 /** Publiczny adres pliku na CDN CurseForge – pobieranie nie wymaga klucza API. */
 const cdnUrl = (fileId, fileName) => `https://edge.forgecdn.net/files/${Math.floor(Number(fileId) / 1000)}/${Number(fileId) % 1000}/${encodeURIComponent(fileName)}`;
 
-module.exports = { configure, hasKey, fingerprint, matchFiles, cdnUrl, search, project, versions, bestVersion, install, readPack, applyPack, downloadPackVersion, packLoader, mapFile, mapMod, CLASS };
+module.exports = { configure, hasKey, fingerprint, matchFiles, identify, cdnUrl, search, project, versions, bestVersion, install, readPack, applyPack, downloadPackVersion, packLoader, mapFile, mapMod, CLASS };
