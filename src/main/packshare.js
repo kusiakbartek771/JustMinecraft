@@ -9,6 +9,8 @@ const zip = require('./core/zip');
 const { ZipWriter } = require('./core/zipwrite');
 const content = require('./content');
 const modrinth = require('./modrinth');
+const curseforge = require('./curseforge');
+const os = require('os');
 
 const isBuiltin = (f) => /^justhud-/i.test(path.basename(f));
 const MANIFEST = 'justminecraft-instance.json';
@@ -119,39 +121,159 @@ async function applyZip(inst, file) {
 }
 
 // ---------------- kody udostępniania ----------------
-// JUST1-<base64url(deflate(JSON))> – lista wersji z Modrinth + wersja gry i loadera. Nie wymaga serwera.
+// JUST1-<base64url(deflate(JSON))> – wersje z Modrinth + wersja gry i loadera.
+// JUST2- – to samo plus pliki z CurseForge (id pliku, pobierane z publicznego CDN – znajomy nie potrzebuje klucza)
+//          i opcjonalnie paczka plików lokalnych wysłana na tmpfiles.org (link ważny 60 min).
+// Kod nie wymaga własnego serwera.
 const PREFIX = 'JUST1-';
+const PREFIX2 = 'JUST2-';
+const TYPE_CH = { mod: 'm', resourcepack: 'r', shader: 's' };
+const CH_TYPE = { m: 'mod', r: 'resourcepack', s: 'shader' };
+const LOCAL_HOST = 'tmpfiles.org';
+const LOCAL_TTL_MIN = 60;          // tmpfiles.org usuwa pliki po 60 minutach
+const LOCAL_MAX = 100 * 1048576;   // i przyjmuje najwyżej 100 MB
 
-async function makeCode(inst) {
+/** Wysyła plik na tmpfiles.org (anonimowo, usuwany po 60 min). Zwraca bezpośredni adres do pobrania. */
+async function uploadTemp(file, signal) {
+  const buf = await fsp.readFile(file);
+  if (buf.length > LOCAL_MAX) throw new Error(`Pliki lokalne mają ${(buf.length / 1048576).toFixed(0)} MB – ${LOCAL_HOST} przyjmuje najwyżej 100 MB. Użyj eksportu .mrpack.`);
+  const form = new FormData();
+  form.append('file', new Blob([buf], { type: 'application/zip' }), 'justminecraft-pliki.zip');
+  const res = await fetch('https://tmpfiles.org/api/v1/upload', { method: 'POST', body: form, signal });
+  let j = null;
+  try { j = await res.json(); } catch {}
+  const url = j?.data?.url;
+  if (!res.ok || j?.status !== 'success' || !/^https?:\/\/tmpfiles\.org\/\S+/.test(url || '')) throw new Error(`Nie udało się wysłać plików lokalnych na ${LOCAL_HOST} (HTTP ${res.status}).`);
+  // adres strony pliku – właściwy link (z tokenem) bierzemy z niej dopiero przy pobieraniu
+  return url.replace(/^http:/, 'https:');
+}
+
+/** Bezpośredni adres pliku: strona tmpfiles.org zawiera link /dl/<token>/… ważny krótko, więc pobieramy go na bieżąco. */
+async function directUrl(url) {
+  if (!/^https:\/\/tmpfiles\.org\//.test(url)) return url;
+  const res = await fetch(url, { redirect: 'follow' });
+  if (res.status === 404) throw new Error('link do plików lokalnych wygasł – poproś znajomego o nowy kod');
+  const html = await res.text();
+  const m = html.match(/https:\/\/tmpfiles\.org\/dl\/[^"'<>\s]+/);
+  if (!m) throw new Error('link do plików lokalnych wygasł albo jest niedostępny – poproś znajomego o nowy kod');
+  return m[0];
+}
+
+/**
+ * Tworzy kod. o.includeLocal – wyślij pliki spoza Modrinth i CurseForge (paczka .zip na 60 min).
+ * Zwraca też listę plików lokalnych, żeby okno mogło zapytać o ich wysłanie.
+ */
+async function makeCode(inst, o = {}, ctx = {}) {
+  ctx.onStatus?.('Rozpoznawanie modów na Modrinth…');
   const files = await contentFiles(inst);
   const pick = (type) => files.filter((f) => f.type === type && f.versionId).map((f) => f.versionId);
   const data = { n: inst.name, m: inst.mc, l: inst.loader, v: loaderVersion(inst), p: pick('mod'), r: pick('resourcepack'), s: pick('shader') };
-  const code = PREFIX + zlib.deflateRawSync(Buffer.from(JSON.stringify(data)), { level: 9 }).toString('base64url');
-  return { code, mods: data.p.length, resourcepacks: data.r.length, shaders: data.s.length, skipped: files.filter((f) => !f.versionId).map((f) => path.basename(f.rel)) };
+
+  // pozostałe: najpierw CurseForge (po odcisku pliku), reszta to pliki lokalne
+  let rest = files.filter((f) => !f.versionId);
+  const cfList = [];
+  let cfError = null;
+  if (rest.length && curseforge.hasKey()) {
+    ctx.onStatus?.('Rozpoznawanie modów na CurseForge…');
+    try {
+      for (const f of rest) f.fp = curseforge.fingerprint(await fsp.readFile(f.full));
+      const found = await curseforge.matchFiles(rest.map((f) => f.fp));
+      for (const f of rest) {
+        const m = found.get(f.fp);
+        // pliki, których autor nie pozwala pobierać poza stroną CurseForge, traktujemy jak lokalne
+        if (m && m.downloadable) { cfList.push([TYPE_CH[f.type], m.fileId, m.fileName, m.modId]); f.cf = true; }
+      }
+      rest = rest.filter((f) => !f.cf);
+    } catch (e) { cfError = e.message; }
+  }
+  if (cfList.length) data.c = cfList;
+
+  const local = rest.map((f) => ({ rel: f.rel, name: path.basename(f.rel), size: f.size }));
+  let uploaded = false;
+  if (o.includeLocal && rest.length) {
+    ctx.onStatus?.(`Pakowanie plików lokalnych (${rest.length})…`);
+    const tmp = path.join(os.tmpdir(), `justminecraft-share-${crypto.randomBytes(6).toString('hex')}.zip`);
+    try {
+      const z = await new ZipWriter(tmp).open();
+      try { for (const f of rest) await z.addFile(f.rel, f.full); await z.close(); } catch (e) { await z.abort(); throw e; }
+      const h = await hashFile(tmp);
+      ctx.onStatus?.(`Wysyłanie plików lokalnych (${(h.size / 1048576).toFixed(1)} MB)…`);
+      const url = await uploadTemp(tmp, ctx.signal);
+      data.x = { u: url, h: h.sha1, z: h.size, k: rest.length, e: Date.now() + LOCAL_TTL_MIN * 60e3 };
+      uploaded = true;
+    } finally { await fsp.rm(tmp, { force: true }).catch(() => {}); }
+  }
+
+  const prefix = data.c || data.x ? PREFIX2 : PREFIX;
+  const code = prefix + zlib.deflateRawSync(Buffer.from(JSON.stringify(data)), { level: 9 }).toString('base64url');
+  return {
+    code, mods: data.p.length, resourcepacks: data.r.length, shaders: data.s.length, curseforge: cfList.length,
+    local, localIncluded: uploaded, localExpires: data.x?.e || null, localHost: LOCAL_HOST, localTtlMin: LOCAL_TTL_MIN, localMax: LOCAL_MAX, cfKey: curseforge.hasKey(), cfError,
+    skipped: uploaded ? [] : local.map((f) => f.name),
+  };
 }
 
 function readCode(code) {
   code = String(code || '').trim().replace(/\s+/g, '');
-  if (!code.startsWith(PREFIX)) throw new Error('To nie jest kod JustMinecraft (powinien zaczynać się od „JUST1-”).');
+  const prefix = [PREFIX, PREFIX2].find((p) => code.startsWith(p));
+  if (!prefix) {
+    if (/^JUST\d+-/.test(code)) throw new Error('Ten kod jest z nowszej wersji JustMinecraft – zaktualizuj launcher.');
+    throw new Error('To nie jest kod JustMinecraft (powinien zaczynać się od „JUST1-” albo „JUST2-”).');
+  }
   let d;
-  try { d = JSON.parse(zlib.inflateRawSync(Buffer.from(code.slice(PREFIX.length), 'base64url')).toString('utf8')); } catch { throw new Error('Kod jest uszkodzony albo niepełny – skopiuj go jeszcze raz w całości.'); }
+  try { d = JSON.parse(zlib.inflateRawSync(Buffer.from(code.slice(prefix.length), 'base64url')).toString('utf8')); } catch { throw new Error('Kod jest uszkodzony albo niepełny – skopiuj go jeszcze raz w całości.'); }
   if (!d.m || !d.l) throw new Error('Kod nie zawiera wersji gry.');
-  return { name: d.n || 'Paczka znajomego', mc: d.m, loader: d.l, loaderVersion: d.v || null, mods: d.p || [], resourcepacks: d.r || [], shaders: d.s || [] };
+  const cfFiles = (d.c || []).map(([t, fileId, fileName, modId]) => ({ type: CH_TYPE[t] || 'mod', fileId: String(fileId), fileName: String(fileName), modId: modId ? String(modId) : null }))
+    .filter((f) => /^\d+$/.test(f.fileId) && f.fileName && !/[\\/]/.test(f.fileName));
+  const local = d.x && /^https:\/\//.test(d.x.u) ? { url: d.x.u, sha1: d.x.h, size: d.x.z || 0, count: d.x.k || 0, expires: d.x.e || null } : null;
+  return {
+    name: d.n || 'Paczka znajomego', mc: d.m, loader: d.l, loaderVersion: d.v || null,
+    mods: d.p || [], resourcepacks: d.r || [], shaders: d.s || [], curseforge: cfFiles, local,
+    localExpired: !!(local?.expires && local.expires < Date.now()),
+  };
 }
 
 /** Instaluje zawartość z kodu do (nowej) instancji – dokładnie te wersje, bez dobierania zależności. */
 async function applyCode(inst, data, ctx = {}) {
   const all = [...data.mods.map((v) => ['mod', v]), ...data.resourcepacks.map((v) => ['resourcepack', v]), ...data.shaders.map((v) => ['shader', v])];
+  const cfFiles = data.curseforge || [];
+  const total = all.length + cfFiles.length + (data.local ? 1 : 0);
   const failed = [];
   let i = 0;
   for (const [type, versionId] of all) {
-    ctx.onProgress?.({ done: i++, total: all.length });
+    ctx.onProgress?.({ done: i++, total });
     try {
       const v = await net.json(`https://api.modrinth.com/v2/version/${versionId}`);
       await modrinth.install({ inst, projectId: v.project_id, versionId, type, deps: false, onStatus: ctx.onStatus, signal: ctx.signal });
     } catch (e) { failed.push(`${versionId}: ${e.message}`); }
   }
-  return { installed: all.length - failed.length, failed };
+  // CurseForge – publiczny CDN, bez klucza API
+  for (const f of cfFiles) {
+    ctx.onProgress?.({ done: i++, total });
+    try {
+      ctx.onStatus?.(`Pobieranie: ${f.fileName}`);
+      const dir = content.dirFor(inst, f.type);
+      await fsp.mkdir(dir, { recursive: true });
+      const target = path.join(dir, f.fileName);
+      await net.download({ url: curseforge.cdnUrl(f.fileId, f.fileName), file: target, signal: ctx.signal });
+      await content.remember(inst, path.relative(inst.dir, target), { source: 'curseforge', projectId: f.modId, versionId: f.fileId, title: f.fileName.replace(/\.(jar|zip)$/i, ''), type: f.type });
+    } catch (e) { failed.push(`${f.fileName}: ${e.message}`); }
+  }
+  // pliki lokalne (paczka .zip z linku, sprawdzana sumą SHA1)
+  if (data.local) {
+    ctx.onProgress?.({ done: i++, total });
+    const tmp = path.join(os.tmpdir(), `justminecraft-local-${crypto.randomBytes(6).toString('hex')}.zip`);
+    try {
+      if (data.localExpired) throw new Error('link do plików lokalnych wygasł – poproś znajomego o nowy kod');
+      ctx.onStatus?.(`Pobieranie plików lokalnych (${data.local.count})`);
+      await net.download({ url: await directUrl(data.local.url), file: tmp, sha1: data.local.sha1, size: data.local.size || undefined, signal: ctx.signal });
+      // tylko mody, resource packi i shadery – nic poza tymi folderami
+      await zip.extract(tmp, inst.dir, (n) => (/^(mods|resourcepacks|shaderpacks)\/[^/]+\.(jar|zip)$/i.test(n) ? n : false));
+    } catch (e) {
+      failed.push(`Pliki lokalne (${data.local.count}): ${e.message}`);
+    } finally { await fsp.rm(tmp, { force: true }).catch(() => {}); }
+  }
+  return { installed: total - failed.length, failed };
 }
 
 module.exports = { exportMrpack, exportZip, readZipManifest, applyZip, makeCode, readCode, applyCode, loaderVersion, MANIFEST };

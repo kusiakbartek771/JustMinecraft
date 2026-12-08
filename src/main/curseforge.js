@@ -240,4 +240,44 @@ async function downloadPackVersion(projectId, fileId, cacheDir, signal) {
   return { file, version: v, project: proj };
 }
 
-module.exports = { configure, hasKey, search, project, versions, bestVersion, install, readPack, applyPack, downloadPackVersion, packLoader, mapFile, mapMod, CLASS };
+// ---------- rozpoznawanie plików (fingerprint) ----------
+// CurseForge identyfikuje pliki skrótem MurmurHash2 (seed 1) liczonym bez bajtów białych znaków (9, 10, 13, 32).
+function fingerprint(buf) {
+  let n = 0;
+  const b = Buffer.allocUnsafe(buf.length);
+  for (let i = 0; i < buf.length; i++) { const c = buf[i]; if (c !== 9 && c !== 10 && c !== 13 && c !== 32) b[n++] = c; }
+  const m = 0x5bd1e995;
+  let h = (1 ^ n) >>> 0;
+  let i = 0;
+  for (; i + 4 <= n; i += 4) {
+    let k = b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24);
+    k = Math.imul(k, m); k ^= k >>> 24; k = Math.imul(k, m);
+    h = Math.imul(h, m) ^ k;
+  }
+  switch (n - i) {
+    case 3: h ^= b[i + 2] << 16; // fallthrough
+    case 2: h ^= b[i + 1] << 8; // fallthrough
+    case 1: h ^= b[i]; h = Math.imul(h, m);
+  }
+  h ^= h >>> 13; h = Math.imul(h, m); h ^= h >>> 15;
+  return h >>> 0;
+}
+
+/** Rozpoznaje pliki na CurseForge: Map(fingerprint → { modId, fileId, fileName, downloadable }). Bez klucza – pusta mapa. */
+async function matchFiles(fingerprints) {
+  const out = new Map();
+  if (!hasKey() || !fingerprints.length) return out;
+  for (let i = 0; i < fingerprints.length; i += 500) {
+    const r = await cf('/fingerprints/432', { body: { fingerprints: fingerprints.slice(i, i + 500) } });
+    for (const mt of r?.exactMatches || []) {
+      const f = mt.file;
+      if (f?.fileFingerprint != null) out.set(f.fileFingerprint >>> 0, { modId: String(f.modId || mt.id), fileId: String(f.id), fileName: f.fileName, downloadable: !!f.downloadUrl });
+    }
+  }
+  return out;
+}
+
+/** Publiczny adres pliku na CDN CurseForge – pobieranie nie wymaga klucza API. */
+const cdnUrl = (fileId, fileName) => `https://edge.forgecdn.net/files/${Math.floor(Number(fileId) / 1000)}/${Number(fileId) % 1000}/${encodeURIComponent(fileName)}`;
+
+module.exports = { configure, hasKey, fingerprint, matchFiles, cdnUrl, search, project, versions, bestVersion, install, readPack, applyPack, downloadPackVersion, packLoader, mapFile, mapMod, CLASS };

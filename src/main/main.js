@@ -507,7 +507,7 @@ handle('instances:export', async (id, kind, o = {}) => {
   }, { instanceId: id, doneText: 'Wyeksportowano' });
   return promise;
 });
-handle('share:code', async (id) => packshare.makeCode(await instances.get(id)));
+handle('share:code', async (id, o = {}) => packshare.makeCode(await instances.get(id), { includeLocal: !!o.includeLocal }));
 handle('share:preview', (code) => packshare.readCode(code));
 handle('share:import', async (code) => {
   const d = packshare.readCode(code);
