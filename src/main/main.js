@@ -124,7 +124,10 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: true },
   });
   if (b.maximized) win.maximize();
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => win?.show());
+  // Po zamknięciu okna (np. gdy gra jeszcze działa) zmienna nie może wskazywać na zniszczone okno – inaczej
+  // każde późniejsze win.minimize()/show() kończy się „Object has been destroyed”.
+  win.on('closed', () => { win = null; });
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
   win.on('maximize', () => send('win:state', { maximized: true }));
   win.on('unmaximize', () => send('win:state', { maximized: false }));
@@ -747,6 +750,11 @@ async function launchInstance(id, o = {}) {
         send('instances:changed');
         if (win && (S().game.afterLaunch !== 'keep' || e.crashed)) { if (!win.isVisible()) win.show(); if (e.crashed) { win.restore(); win.focus(); } }
         if (!launcher.runningList().length) onGameStopped();
+        // okno zamknięte w trakcie gry: po awarii otwórz je z powrotem, a po zwykłym wyjściu zakończ launcher
+        if (!win && !launcher.runningList().length) {
+          if (e.crashed) createWindow();
+          else if (process.platform !== 'darwin') { store.saveNow(); app.quit(); }
+        }
       },
     });
     await instances.update(id, { versionId: r.versionId });
@@ -857,7 +865,8 @@ function argLaunch(argv) {
 app.on('second-instance', (_e, argv) => {
   const id = argLaunch(argv);
   if (id) launchInstance(id).catch((e) => toast(e.message, { error: true }));
-  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  if (!win) createWindow();
+  else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 });
 
 // ---------- galeria zrzutów ----------
