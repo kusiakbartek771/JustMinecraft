@@ -11,6 +11,7 @@ import { changeDataDir } from './onboarding.js';
 const SECTIONS = [
   ['appearance', 'Wygląd', 'palette'],
   ['game', 'Gra i wydajność', 'gauge'],
+  ['account', 'Konto Just', 'user'],
   ['discord', 'Discord', 'discord'],
   ['java', 'Java', 'coffee'],
   ['downloads', 'Pobieranie', 'download'],
@@ -57,7 +58,7 @@ const ap = () => S.settings.appearance;
 const setAp = (patch) => { saveSettings({ appearance: patch }); applyAppearance(S.settings.appearance); };
 
 function renderSection(k, body) {
-  ({ appearance, game, discord, java, downloads, storage, updates, advanced, about })[k](body);
+  ({ appearance, game, account, discord, java, downloads, storage, updates, advanced, about })[k](body);
 }
 
 function appearance(body) {
@@ -130,6 +131,31 @@ async function game(body) {
     section(t('Widżety w grze (JustHUD)'),
       setting(t('JustHUD w nowych i istniejących instancjach'), t('Muzyka z JustMusic, wytrzymałość zbroi, współrzędne, FPS i zegar – dokładane automatycznie (Fabric, Quilt, Forge, NeoForge; 1.20.1, 1.20.6, 1.21.1, 1.21.11, 26.3). W grze: klawisz J otwiera edytor. Każda instancja może to zmienić u siebie.'),
         switchEl(g.justhud !== false, (v) => saveSettings({ game: { justhud: v } })))));
+}
+
+// ---------- Konto Just (JustTalk: znajomi widzą, w co grasz) ----------
+async function account(body) {
+  const a = await api('just:account').catch(() => null);
+  if (a) {
+    body.append(section(t('Konto Just'),
+      setting(t('Zalogowano jako') + ' ' + a.name, t('To samo konto co w JustMusic i JustTalk.'), btn(t('Wyloguj'), async () => { await api('just:signOut'); rerender(); }, { small: true, kind: 'ghost', icon: 'logout' })),
+      setting(t('Pokazuj znajomym, w co grasz'), t('W JustTalk znajomi zobaczą „Gra w Minecraft” z wersją i nazwą instancji.'), switchEl(a.share, (v) => api('just:share', v)))));
+    return;
+  }
+  const name = input('', () => {}, { placeholder: t('Nazwa Konta Just') });
+  const pass = input('', () => {}, { type: 'password', placeholder: t('Hasło') });
+  const err = h('div', { style: { color: 'var(--danger, #ff4d6a)', minHeight: '1.2em', fontSize: '13px' } });
+  const go = (mode) => async () => {
+    err.textContent = '';
+    try { await api('just:signIn', mode, name.value, pass.value); toast(t('Zalogowano do Konta Just')); rerender(); } catch (e) { err.textContent = e.message; }
+  };
+  pass.addEventListener('keydown', (e) => { if (e.key === 'Enter') go('login')(); });
+  body.append(section(t('Konto Just'),
+    h('div.muted', { style: { marginBottom: '10px' }, text: t('Nieobowiązkowe. Jedno konto do JustMusic, JustTalk i JustMinecraft – w JustTalk znajomi zobaczą, w co grasz.') }),
+    setting(t('Nazwa'), null, name),
+    setting(t('Hasło'), t('Co najmniej 8 znaków. Bez e-maila – nie da się go przypomnieć.'), pass),
+    err,
+    h('div.row', { style: { gap: '8px', marginTop: '6px' } }, btn(t('Zaloguj się'), go('login'), { kind: 'primary', icon: 'user' }), btn(t('Załóż Konto Just'), go('register'), { kind: 'ghost' }))));
 }
 
 async function discord(body) {

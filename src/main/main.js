@@ -12,6 +12,7 @@ const mc = require('./core/minecraft');
 const loaders = require('./core/loaders');
 const launcher = require('./core/launch');
 const presence = require('./presence');
+const justAccount = require('./justaccount');
 const mismatch = require('./mismatch');
 const java = require('./core/java');
 const { Instances } = require('./instances');
@@ -734,10 +735,12 @@ async function launchInstance(id, o = {}) {
         onGameStarted(inst);
         presence.setAccount(account);
         presence.gameStarted(inst);
+        justAccount.gameStarted(inst);
         if (o.modIssues?.length) setTimeout(() => { if (launcher.running.has(id)) rememberModIssues(id, o.modIssues); }, 120e3);
       },
       onExit: async (e) => {
         presence.gameStopped(id);
+        justAccount.gameStopped(id);
         // „Graj mimo to” i gra działała (bez awarii, co najmniej minutę) – te ostrzeżenia były fałszywe
         if (o.modIssues?.length && !e.crashed && e.playedMs > 60e3) rememberModIssues(id, o.modIssues);
         await instances.recordPlay(id, e.playedMs).catch(() => {});
@@ -810,6 +813,11 @@ handle('mods:fix', async (id, problems) => {
 handle('justhud:support', async (id) => { const s = justhud.support(await instances.get(id)); return { ok: s.ok, reason: s.reason || null, file: s.jar?.file || null }; });
 handle('game:kill', (id) => launcher.kill(id));
 handle('discord:status', () => presence.status());
+// Konto Just (JustTalk: znajomi widzą, w co grasz)
+handle('just:account', () => justAccount.info());
+handle('just:signIn', (mode, name, password) => justAccount.signIn(mode, name, password));
+handle('just:signOut', () => justAccount.signOut());
+handle('just:share', (v) => justAccount.setShare(v));
 handle('game:running', () => launcher.runningList());
 handle('tasks:list', () => [...tasks.values()].map(publicTask));
 handle('tasks:cancel', (id) => { tasks.get(id)?.ctrl.abort(new Error('Anulowano')); return true; });
@@ -927,6 +935,7 @@ app.whenReady().then(async () => {
   // most działa też dla samego Discorda – JustHUD podaje przez niego, gdzie jest gracz (świat / serwer)
   if (s.justmusic.enabled || s.discord?.enabled) bridge.start(s.justmusic.port).then(() => { bridgeError = null; }).catch((e) => { bridgeError = `Port ${s.justmusic.port} jest zajęty przez inny program (${e.code || e.message}). Zmień port poniżej i taki sam ustaw we wtyczce „Minecraft” w JustMusic.`; console.warn('[justmusic] most nie wystartował:', e.message); });
   presence.configure(s.discord, { lang: s.language, version: PKG.version });
+  justAccount.load();
   updater.init((st) => send('update:status', st), s.updates);
   const id = argLaunch(process.argv);
   if (id) win.webContents.once('did-finish-load', () => launchInstance(id).catch((e) => toast(e.message, { error: true })));

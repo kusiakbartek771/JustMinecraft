@@ -67,4 +67,18 @@ export default {
   "💘 Walentynki": "💘 Valentine's Day",
   "🐣 Wielkanoc": "🐣 Easter",
   "🎃 Halloween": "🎃 Halloween",
+  // Konto Just
+  "Konto Just": "Just Account",
+  "Zalogowano jako": "Signed in as",
+  "To samo konto co w JustMusic i JustTalk.": "The same account as in JustMusic and JustTalk.",
+  "Wyloguj": "Sign out",
+  "Pokazuj znajomym, w co grasz": "Show friends what you play",
+  "W JustTalk znajomi zobaczą „Gra w Minecraft” z wersją i nazwą instancji.": "In JustTalk your friends will see “Playing Minecraft” with the version and instance name.",
+  "Nazwa Konta Just": "Just Account name",
+  "Hasło": "Password",
+  "Zalogowano do Konta Just": "Signed in to your Just Account",
+  "Nieobowiązkowe. Jedno konto do JustMusic, JustTalk i JustMinecraft – w JustTalk znajomi zobaczą, w co grasz.": "Optional. One account for JustMusic, JustTalk and JustMinecraft – in JustTalk your friends will see what you play.",
+  "Co najmniej 8 znaków. Bez e-maila – nie da się go przypomnieć.": "At least 8 characters. No e-mail – it can’t be recovered.",
+  "Zaloguj się": "Sign in",
+  "Załóż Konto Just": "Create a Just Account",
 };
