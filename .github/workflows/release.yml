@@ -2,7 +2,7 @@ name: Release
 
 # Wydanie: zmień "version" w package.json, zrób commit i wypchnij tag, np.:
 #   git tag v1.0.1 && git push origin v1.0.1
-# Workflow zbuduje aplikację na Windows, macOS i Linux i doda pliki do wydania na GitHubie.
+# Workflow zbuduje aplikację na Windows i Linux i doda pliki do wydania na GitHubie.
 # Launchery użytkowników same zobaczą aktualizację (electron-updater).
 
 on:
@@ -23,9 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS na Intelu: Maców ARM w GitHub Actions często brakuje (zadanie czeka i jest anulowane).
-        # Z Intela electron-builder buduje obie wersje (x64 i arm64).
-        os: ${{ fromJSON(inputs.only_mac_tag && '["macos-15-intel"]' || '["ubuntu-latest","windows-latest","macos-15-intel"]') }}
+        # Zwykłe wydanie: tylko Windows i Linux (nikt z użytkowników nie ma Maca).
+        # macOS można dobudować ręcznie: Actions → Release → Run workflow → only_mac_tag.
+        os: ${{ fromJSON(inputs.only_mac_tag && '["macos-15-intel"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
