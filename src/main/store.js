@@ -17,6 +17,7 @@ const DEFAULTS = () => ({
     theme: 'midnight', accent: '#7c5cff', customAccent: false, background: 'gradient', backgroundImage: '', backgroundBlur: 18, backgroundDim: 55,
     glass: true, radius: 14, font: 'Inter', fontScale: 100, density: 'comfortable', animations: true, sidebar: 'left', sidebarCompact: false,
     cardStyle: 'cover', instanceView: 'grid', customCss: '', showNews: true,
+    holiday: 'decor', decorations: true, // świąteczny wygląd: decor | auto | off
   },
   game: {
     memory: { min: 512, max: 4096, auto: true }, jvmPreset: 'balanced', jvmArgs: '', wrapper: '', gamemode: false, dedicatedGpu: false,

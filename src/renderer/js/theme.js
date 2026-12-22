@@ -1,3 +1,4 @@
+import { HOLIDAYS, currentHoliday, setDecorations } from './holidays.js';
 // Motywy, kolor akcentu, tło, zaokrąglenia, czcionki, gęstość – wszystko jako zmienne CSS.
 
 export const THEMES = {
@@ -82,7 +83,19 @@ function fromJM(d, group) {
 for (const [id, d] of Object.entries(JM_PRESETS)) THEMES[`jm_${id}`] = fromJM(d, 'JustMusic');
 for (const [id, d] of Object.entries(JM_EXTRA)) THEMES[`jm_emc_${id}`] = fromJM(d, 'JustMusic · EvenMoreColors');
 
-export const THEME_GROUPS = ['JustMinecraft', 'JustMusic', 'JustMusic · EvenMoreColors'];
+// motywy świąteczne (holidays.js – te same co w JustMusic)
+for (const [id, hd] of Object.entries(HOLIDAYS)) THEMES[`holiday_${id}`] = { ...fromJM({ name: `${hd.emoji} ${hd.name}`, ...hd.palette }, 'Święta'), holiday: id };
+export const THEME_GROUPS = ['JustMinecraft', 'Święta', 'JustMusic', 'JustMusic · EvenMoreColors'];
+
+/** Święto, którego wygląd jest teraz używany: wybrany motyw świąteczny albo trwające święto */
+export function activeHoliday(a) {
+  const chosen = THEMES[a.theme]?.holiday;
+  if (chosen) return { key: chosen, palette: false };
+  const mode = a.holiday || 'decor';
+  if (mode === 'off') return null;
+  const now = currentHoliday();
+  return now ? { key: now, palette: mode === 'auto' } : null;
+}
 
 export const FONTS = [['Inter', 'Inter'], ['System', 'Systemowa'], ['Nunito', 'Zaokrąglona'], ['JetBrains Mono', 'Pikselowa / mono'], ['Serif', 'Szeryfowa']];
 export const ACCENTS = ['#7c5cff', '#4ade80', '#38bdf8', '#f97316', '#f472b6', '#facc15', '#ef4444', '#22d3ee', '#a3e635', '#e879f9'];
@@ -108,8 +121,10 @@ function contrastText(hex) {
 let styleEl = null;
 
 export function applyAppearance(a) {
-  const th = THEMES[a.theme] || THEMES.midnight;
-  const accent = a.customAccent && a.accent ? a.accent : th.accent;
+  const hol = activeHoliday(a);
+  // tryb „automatycznie”: w święta motyw świąteczny (z jego akcentem), po świętach wraca wybrany
+  const th = hol?.palette ? THEMES[`holiday_${hol.key}`] : THEMES[a.theme] || THEMES.midnight;
+  const accent = !hol?.palette && a.customAccent && a.accent ? a.accent : th.accent;
   const root = document.documentElement;
   const [r, g, b] = hexToRgb(accent);
   const vars = {
@@ -134,7 +149,13 @@ export function applyAppearance(a) {
   }
   if (!styleEl) { styleEl = document.createElement('style'); styleEl.id = 'custom-css'; document.head.append(styleEl); }
   styleEl.textContent = a.customCss || '';
+  setDecorations(a.decorations === false ? null : hol?.key);
+  lastAppearance = a;
 }
+
+// launcher otwarty przez północ: święto mogło się zacząć albo skończyć
+let lastAppearance = null;
+setInterval(() => { if (lastAppearance) applyAppearance(lastAppearance); }, 3600e3);
 
 export const LOADER_COLORS = { vanilla: '#5fbf4a', fabric: '#d7b98a', quilt: '#a970ff', forge: '#5b8def', neoforge: '#f0883e' };
 export const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };

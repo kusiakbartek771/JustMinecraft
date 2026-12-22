@@ -65,7 +65,7 @@ function appearance(body) {
   const tiles = h('div.col', { style: { gap: '14px' } });
   for (const g of THEME_GROUPS) {
     const grid = h('div.theme-grid');
-    tiles.append(h('div.muted.small', { style: { fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase' }, text: g === 'JustMinecraft' ? t('Motywy launchera') : g }), grid);
+    tiles.append(h('div.muted.small', { style: { fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase' }, text: g === 'JustMinecraft' ? t('Motywy launchera') : t(g) }), grid);
     for (const [id, th] of Object.entries(THEMES).filter(([, x]) => (x.group || 'JustMinecraft') === g)) grid.append(h(`button.theme-tile${a.theme === id ? '.active' : ''}`, { onClick: () => { setAp({ theme: id }); rerender(); } },
       h('div.prev', { style: { background: th.bg } }, h('i', { style: { width: '22%', background: th.surface } }), h('i', { style: { flex: 1, background: `linear-gradient(135deg, ${th.g1}, ${th.g2})` } }), h('i', { style: { width: '14%', background: a.customAccent ? a.accent : th.accent } })),
       h('span', { style: { background: th.surface, color: th.text }, text: t(th.name) })));
@@ -75,6 +75,10 @@ function appearance(body) {
   sw.append(h('input.swatch', { type: 'color', value: a.accent, title: t('Własny kolor'), onChange: (e) => { setAp({ accent: e.target.value, customAccent: true }); rerender(); } }));
 
   body.append(section(t('Motyw'), tiles),
+    section(t('Święta'),
+      setting(t('Świąteczny wygląd'), t('W Boże Narodzenie, Sylwestra, Walentynki, Wielkanoc i Halloween. „Automatycznie” na czas święta zmienia też motyw, a potem wraca do Twojego.'),
+        select([['decor', t('Tylko dekoracje w święta')], ['auto', t('Motyw i dekoracje automatycznie')], ['off', t('Wyłączony')]], a.holiday || 'decor', (v) => setAp({ holiday: v }))),
+      setting(t('Dekoracje'), t('Delikatnie spadający śnieg, serduszka, kwiatki albo nietoperze – nie przeszkadzają w klikaniu.'), switchEl(a.decorations !== false, (v) => setAp({ decorations: v })))),
     section(t('Kolory i tło'),
       setting(t('Kolor akcentu'), t('Przyciski, zaznaczenia i paski postępu'), sw, a.customAccent ? btn(t('Z motywu'), () => { setAp({ customAccent: false }); rerender(); }, { small: true, kind: 'ghost' }) : null),
       setting(t('Tło'), null, segmented([['gradient', t('Gradient')], ['solid', t('Jednolite')], ['image', t('Obraz')]], a.background, (v) => { setAp({ background: v }); rerender(); })),

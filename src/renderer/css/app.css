@@ -558,3 +558,10 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .lb-cap { display: flex; align-items: center; gap: 8px; padding: 12px 24px 18px; }
 .lb-x { position: absolute; top: 14px; right: 18px; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); color: #fff; cursor: pointer; display: grid; place-items: center; }
 @keyframes fade { from { opacity: 0; } }
+
+/* dekoracje świąteczne (holidays.js) */
+.holiday-layer { position: fixed; inset: 0; z-index: 900; pointer-events: none; overflow: hidden; }
+.holiday-layer span { position: absolute; top: -40px; user-select: none; text-shadow: 0 0 6px rgb(0 0 0 / .25); animation-name: holiday-fall, holiday-sway; animation-timing-function: linear, ease-in-out; animation-iteration-count: infinite; animation-direction: normal, alternate; }
+@keyframes holiday-fall { to { transform: translateY(calc(100vh + 80px)); } }
+@keyframes holiday-sway { from { margin-left: -18px; } to { margin-left: 18px; } }
+[data-anim="off"] .holiday-layer { display: none; }
